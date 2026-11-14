@@ -20,7 +20,9 @@ if [[ "${1:-}" == "-d" ]]; then
     shift 2
 fi
 
-mkdir -p "$AOSP_SRC" "$AOSP_WORK"/{out,ccache,home,logs,vm}
+# $AOSP_SRC/out is only a mount point: the output directory on the NVMe disk is mounted
+# over it. It must exist beforehand, or Docker creates it owned by root.
+mkdir -p "$AOSP_SRC/out" "$AOSP_OUT" "$AOSP_WORK"/{ccache,home,logs,vm}
 
 # A project script given by relative path is run from the project mount.
 if [[ $# -gt 0 && "$1" != /* && -f "$here/$1" ]]; then
@@ -34,6 +36,7 @@ args=(
     --ulimit nofile=65536:65536
     -v "$AOSP_ROOT:$AOSP_ROOT"
     -v "$AOSP_WORK:$AOSP_WORK"
+    -v "$AOSP_OUT:$AOSP_SRC/out"
     -v "$here:$here:ro"
     -w "$AOSP_SRC"
     -e HOME="$AOSP_WORK/home"
@@ -44,9 +47,10 @@ args=(
     -e AOSP_SRC="$AOSP_SRC"
     -e KERNEL_STASH="$KERNEL_STASH"
     -e AOSP_WORK="$AOSP_WORK"
-    -e OUT_DIR="$OUT_DIR"
+    -e AOSP_OUT="$AOSP_OUT"
     -e VM_DIR="$VM_DIR"
     -e AOSP_DEVICE="$AOSP_DEVICE"
+    -e AOSP_PRODUCT="$AOSP_PRODUCT"
     -e AOSP_VARIANT="$AOSP_VARIANT"
     -e USE_CCACHE=1
     -e CCACHE_EXEC=/usr/bin/ccache

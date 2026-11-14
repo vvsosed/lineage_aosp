@@ -1,0 +1,416 @@
+
+===== model =====
+sys_vendor: TIMI
+product_name: TM1709
+product_version: Mi Laptop 15.6
+product_family: TIMIBOOK
+board_vendor: TIMI
+board_name: TM1709
+bios_vendor: TIMI
+bios_version: RMRKB5R0P0504
+bios_date: 09/04/2018
+
+===== kernel =====
+Linux 6.12.112-1-MANJARO x86_64
+
+===== cpu and memory =====
+Architecture:                            x86_64
+CPU(s):                                  8
+Model name:                              Intel(R) Core(TM) i5-8250U CPU @ 1.60GHz
+Thread(s) per core:                      2
+Core(s) per socket:                      4
+CPU(s) scaling MHz:                      89%
+Flags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf pni pclmulqdq dtes64 monitor ds_cpl vmx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb pti ssbd ibrs ibpb stibp tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid mpx rdseed adx smap clflushopt intel_pt xsaveopt xsavec xgetbv1 xsaves dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp vnmi md_clear flush_l1d arch_capabilities
+MemTotal:        8032376 kB
+
+===== pci devices and their drivers =====
+00:00.0 Host bridge [0600]: Intel Corporation Xeon E3-1200 v6/7th Gen Core Processor Host Bridge/DRAM Registers [8086:5914] (rev 08)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: skl_uncore
+00:02.0 VGA compatible controller [0300]: Intel Corporation Kaby Lake-R GT2 [UHD Graphics 620] [8086:5917] (rev 07)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: i915
+	Kernel modules: i915
+00:14.0 USB controller [0c03]: Intel Corporation Sunrise Point-LP USB 3.0 xHCI Controller [8086:9d2f] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: xhci_hcd
+00:14.2 Signal processing controller [1180]: Intel Corporation Sunrise Point-LP Thermal subsystem [8086:9d31] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: intel_pch_thermal
+	Kernel modules: intel_pch_thermal
+00:15.0 Signal processing controller [1180]: Intel Corporation Sunrise Point-LP Serial IO I2C Controller #0 [8086:9d60] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: intel-lpss
+	Kernel modules: intel_lpss_pci
+00:16.0 Communication controller [0780]: Intel Corporation Sunrise Point-LP CSME HECI #1 [8086:9d3a] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: mei_me
+	Kernel modules: mei_me
+00:17.0 SATA controller [0106]: Intel Corporation Sunrise Point-LP SATA Controller [AHCI mode] [8086:9d03] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: ahci
+00:1c.0 PCI bridge [0604]: Intel Corporation Sunrise Point-LP PCI Express Root Port #1 [8086:9d10] (rev f1)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: pcieport
+00:1c.4 PCI bridge [0604]: Intel Corporation Sunrise Point-LP PCI Express Root Port #5 [8086:9d14] (rev f1)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: pcieport
+00:1c.5 PCI bridge [0604]: Intel Corporation Sunrise Point-LP PCI Express Root Port #6 [8086:9d15] (rev f1)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: pcieport
+00:1d.0 PCI bridge [0604]: Intel Corporation Sunrise Point-LP PCI Express Root Port #9 [8086:9d18] (rev f1)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: pcieport
+00:1f.0 ISA bridge [0601]: Intel Corporation Sunrise Point LPC/eSPI Controller [8086:9d4e] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+00:1f.2 Memory controller [0580]: Intel Corporation Sunrise Point-LP PMC [8086:9d21] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+00:1f.3 Audio device [0403]: Intel Corporation Sunrise Point-LP HD Audio [8086:9d71] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: snd_hda_intel
+	Kernel modules: snd_hda_intel, snd_soc_avs
+00:1f.4 SMBus [0c05]: Intel Corporation Sunrise Point-LP SMBus [8086:9d23] (rev 21)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: i801_smbus
+	Kernel modules: i2c_i801
+01:00.0 3D controller [0302]: NVIDIA Corporation GM108M [GeForce MX110] [10de:174e] (rev a2)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel modules: nouveau, nvidia_drm, nvidia
+02:00.0 Network controller [0280]: Realtek Semiconductor Co., Ltd. RTL8821CE 802.11ac PCIe Wireless Network Adapter [10ec:c821]
+	Subsystem: Realtek Semiconductor Co., Ltd. Device [10ec:c827]
+	Kernel driver in use: rtw_8821ce
+	Kernel modules: rtw88_8821ce
+03:00.0 Ethernet controller [0200]: Realtek Semiconductor Co., Ltd. RTL8111/8168/8211/8411 PCI Express Gigabit Ethernet Controller [10ec:8168] (rev 15)
+	Subsystem: Xiaomi Device [1d72:1709]
+	Kernel driver in use: r8169
+	Kernel modules: r8169
+04:00.0 Non-Volatile memory controller [0108]: Samsung Electronics Co Ltd NVMe SSD Controller 980 (DRAM-less) [144d:a809]
+	Subsystem: Samsung Electronics Co Ltd Device [144d:a801]
+	Kernel driver in use: nvme
+	Kernel modules: nvme
+
+===== usb devices =====
+Bus 001 Device 001: ID 1d6b:0002 Linux Foundation 2.0 root hub
+Bus 001 Device 002: ID 05c8:03c9 Cheng Uei Precision Industry Co., Ltd (Foxlink) XiaoMi USB 2.0 Webcam
+Bus 001 Device 003: ID 0bda:0129 Realtek Semiconductor Corp. RTS5129 Card Reader Controller
+Bus 001 Device 004: ID 0bda:c827 Realtek Semiconductor Corp. Bluetooth Radio 
+Bus 001 Device 005: ID 14cd:1212 Super Top microSD card reader (SY-T18)
+Bus 002 Device 001: ID 1d6b:0003 Linux Foundation 3.0 root hub
+/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/12p, 480M
+    |__ Port 002: Dev 005, If 0, Class=Mass Storage, Driver=usb-storage, 480M
+    |__ Port 003: Dev 002, If 0, Class=Video, Driver=uvcvideo, 480M
+    |__ Port 003: Dev 002, If 1, Class=Video, Driver=uvcvideo, 480M
+    |__ Port 004: Dev 003, If 0, Class=Vendor Specific Class, Driver=rtsx_usb, 480M
+    |__ Port 007: Dev 004, If 0, Class=Wireless, Driver=btusb, 12M
+    |__ Port 007: Dev 004, If 1, Class=Wireless, Driver=btusb, 12M
+/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/6p, 5000M
+
+===== disks and card readers =====
+NAME        TRAN TYPE   SIZE RM HOTPLUG MODEL
+sda         sata disk 931.5G  0       0 ST1000LM048-2E7172
+`-sda1           part 931.5G  0       0 
+sdb         usb  disk   7.4G  1       1 Storage Device
+nvme0n1     nvme disk 931.5G  0       0 Samsung SSD 980 1TB
+|-nvme0n1p1 nvme part   512M  0       0 
+|-nvme0n1p2 nvme part  29.8G  0       0 
+|-nvme0n1p3 nvme part 372.5G  0       0 
+|-nvme0n1p4 nvme part    16M  0       0 
+|-nvme0n1p5 nvme part 528.1G  0       0 
+`-nvme0n1p6 nvme part   609M  0       0 
+
+===== every device with a driver (bus, device, driver) =====
+acpi LNXPWRBN:00 button
+acpi LNXTHERM:00 thermal
+acpi LNXTHERM:01 thermal
+acpi LNXVIDEO:00 video
+acpi LNXVIDEO:01 video
+acpi MSFT0101:00 tpm_crb
+acpi PNP0C09:00 ec
+acpi PNP0C0A:00 battery
+acpi PNP0C0C:00 button
+acpi PNP0C0D:00 button
+acpi PNP0C0E:00 button
+hdaudio hdaudioC0D0 snd_hda_codec_realtek
+hdaudio hdaudioC0D2 snd_hda_codec_hdmi
+hid 0018:04F3:30B7.0001 hid-multitouch
+i2c i2c-CUST0001:00 i2c_hid_acpi
+mdio_bus r8169-0-300:00 Generic FE-GE Realtek PHY
+mei 0000:00:16.0-b638ab7e-94e2-4ea2-a552-d1c54b627f04 mei_hdcp
+mei 0000:00:16.0-fbf6fcf1-96cf-4e2e-a6a6-1bab8cbe36b1 mei_pxp
+pci 0000:00:00.0 skl_uncore
+pci 0000:00:02.0 i915
+pci 0000:00:14.0 xhci_hcd
+pci 0000:00:14.2 intel_pch_thermal
+pci 0000:00:15.0 intel-lpss
+pci 0000:00:16.0 mei_me
+pci 0000:00:17.0 ahci
+pci 0000:00:1c.0 pcieport
+pci 0000:00:1c.4 pcieport
+pci 0000:00:1c.5 pcieport
+pci 0000:00:1d.0 pcieport
+pci 0000:00:1f.3 snd_hda_intel
+pci 0000:00:1f.4 i801_smbus
+pci 0000:02:00.0 rtw_8821ce
+pci 0000:03:00.0 r8169
+pci 0000:04:00.0 nvme
+pci_express 0000:00:1c.0:pcie001 pcie_pme
+pci_express 0000:00:1c.0:pcie002 aer
+pci_express 0000:00:1c.4:pcie001 pcie_pme
+pci_express 0000:00:1c.4:pcie002 aer
+pci_express 0000:00:1c.5:pcie001 pcie_pme
+pci_express 0000:00:1c.5:pcie002 aer
+pci_express 0000:00:1d.0:pcie001 pcie_pme
+pci_express 0000:00:1d.0:pcie002 aer
+platform ACPI0003:00 ac
+platform ACPI000C:00 processor_aggregator
+platform INT33A1:00 intel_pmc_core
+platform INT344B:00 sunrisepoint-pinctrl
+platform PNP0C14:00 acpi-wmi
+platform PNP0C14:01 acpi-wmi
+platform PNP0C14:02 acpi-wmi
+platform alarmtimer.0.auto alarmtimer
+platform i2c_designware.0 i2c_designware
+platform i8042 i8042
+platform iTCO_wdt iTCO_wdt
+platform idma64.0 idma64
+platform intel_rapl_msr.0 intel_rapl_msr
+platform intel_xhci_usb_sw intel_xhci_usb_sw
+platform pcspkr pcspkr
+platform reg-dummy reg-dummy
+platform rtsx_usb_ms.2.auto rtsx_usb_ms
+platform rtsx_usb_sdmmc.1.auto rtsx_usb_sdmmc
+platform serial8250 serial8250
+platform snd-soc-dummy snd-soc-dummy
+pnp 00:00 system
+pnp 00:01 system
+pnp 00:02 system
+pnp 00:03 rtc_cmos
+pnp 00:04 i8042 kbd
+pnp 00:05 system
+pnp 00:06 system
+scsi 0:0:0:0 sd
+scsi 1:0:0:0 sd
+serial-base serial8250:0 ctrl
+serial-base serial8250:0.0 port
+serial-base serial8250:0.1 port
+serial-base serial8250:0.10 port
+serial-base serial8250:0.11 port
+serial-base serial8250:0.12 port
+serial-base serial8250:0.13 port
+serial-base serial8250:0.14 port
+serial-base serial8250:0.15 port
+serial-base serial8250:0.16 port
+serial-base serial8250:0.17 port
+serial-base serial8250:0.18 port
+serial-base serial8250:0.19 port
+serial-base serial8250:0.2 port
+serial-base serial8250:0.20 port
+serial-base serial8250:0.21 port
+serial-base serial8250:0.22 port
+serial-base serial8250:0.23 port
+serial-base serial8250:0.24 port
+serial-base serial8250:0.25 port
+serial-base serial8250:0.26 port
+serial-base serial8250:0.27 port
+serial-base serial8250:0.28 port
+serial-base serial8250:0.29 port
+serial-base serial8250:0.3 port
+serial-base serial8250:0.30 port
+serial-base serial8250:0.31 port
+serial-base serial8250:0.4 port
+serial-base serial8250:0.5 port
+serial-base serial8250:0.6 port
+serial-base serial8250:0.7 port
+serial-base serial8250:0.8 port
+serial-base serial8250:0.9 port
+serio serio0 atkbd
+usb 1-0:1.0 hub
+usb 1-2 usb
+usb 1-2:1.0 usb-storage
+usb 1-3 usb
+usb 1-3:1.0 uvcvideo
+usb 1-3:1.1 uvcvideo
+usb 1-4 usb
+usb 1-4:1.0 rtsx_usb
+usb 1-7 usb
+usb 1-7:1.0 btusb
+usb 1-7:1.1 btusb
+usb 2-0:1.0 hub
+usb usb1 usb
+usb usb2 usb
+wmi 05901221-D566-11D1-B2F0-00A0C9062910 wmi-bmof
+wmi 05901221-D566-11D1-B2F0-00A0C9062910-1 wmi-bmof
+
+===== loaded kernel modules =====
+ac97_bus acpi_pad aesni_intel af_alg algif_hash algif_skcipher atkbd blake2b_generic bluetooth bnep bridge btbcm btintel btmtk btrfs btrtl btusb ccm cec cfg80211 cmac coretemp crc16 crc32_pclmul crc32c_generic crc32c_intel crct10dif_pclmul cryptd crypto_simd crypto_user dm_mod drm_buddy drm_display_helper drm_ttm_helper exfat fat gf128mul ghash_clmulni_intel hid_generic hid_multitouch i2c_algo_bit i2c_dev i2c_hid i2c_hid_acpi i2c_i801 i2c_mux i2c_smbus i8042 i915 iTCO_vendor_support iTCO_wdt idma64 intel_cstate intel_gtt intel_lpss intel_lpss_pci intel_pch_thermal intel_pmc_bxt intel_pmc_core intel_powerclamp intel_rapl_common intel_rapl_msr intel_tcc_cooling intel_uncore intel_uncore_frequency intel_uncore_frequency_common intel_vsec intel_xhci_usb_role_switch ip_set irqbypass joydev kvm kvm_intel libarc4 libcrc32c libphy libps2 llc mac80211 mac_hid mc mdio_devres mei mei_hdcp mei_me mei_pxp memstick mmc_core mousedev nf_conntrack nf_defrag_ipv4 nf_defrag_ipv6 nf_nat nf_tables nfnetlink nft_chain_nat nft_compat nvme nvme_auth nvme_core overlay pcspkr pinctrl_sunrisepoint pmt_class pmt_telemetry polyval_clmulni polyval_generic qrtr r8169 raid6_pq rapl realtek rfcomm rfkill roles rtsx_usb rtsx_usb_ms rtsx_usb_sdmmc rtw88_8821c rtw88_8821ce rtw88_core rtw88_pci serio serio_raw sg sha1_ssse3 sha256_ssse3 sha512_ssse3 snd snd_compress snd_hda_codec snd_hda_codec_generic snd_hda_codec_hdmi snd_hda_codec_realtek snd_hda_core snd_hda_ext_core snd_hda_intel snd_hda_scodec_component snd_hrtimer snd_hwdep snd_intel_dspcfg snd_intel_sdw_acpi snd_pcm snd_pcm_dmaengine snd_seq snd_seq_device snd_seq_dummy snd_soc_avs snd_soc_core snd_soc_hda_codec snd_timer soundcore stp ttm uas usb_storage uvc uvcvideo vfat video videobuf2_common videobuf2_memops videobuf2_v4l2 videobuf2_vmalloc videodev vivaldi_fmap wmi wmi_bmof x86_pkg_temp_thermal x_tables xfrm_algo xfrm_user xor xt_MASQUERADE xt_addrtype xt_conntrack xt_set 
+
+===== input devices =====
+I: Bus=0019 Vendor=0000 Product=0003 Version=0000
+N: Name="Sleep Button"
+P: Phys=PNP0C0E/button/input0
+H: Handlers=kbd event0 
+I: Bus=0019 Vendor=0000 Product=0001 Version=0000
+N: Name="Power Button"
+P: Phys=PNP0C0C/button/input0
+H: Handlers=kbd event1 
+I: Bus=0019 Vendor=0000 Product=0005 Version=0000
+N: Name="Lid Switch"
+P: Phys=PNP0C0D/button/input0
+H: Handlers=event2 
+I: Bus=0019 Vendor=0000 Product=0001 Version=0000
+N: Name="Power Button"
+P: Phys=LNXPWRBN/button/input0
+H: Handlers=kbd event3 
+I: Bus=0011 Vendor=0001 Product=0001 Version=ab83
+N: Name="AT Translated Set 2 keyboard"
+P: Phys=isa0060/serio0/input0
+H: Handlers=sysrq kbd leds event4 
+I: Bus=0019 Vendor=0000 Product=0006 Version=0000
+N: Name="Video Bus"
+P: Phys=LNXVIDEO/video/input0
+H: Handlers=kbd event5 
+I: Bus=0019 Vendor=0000 Product=0006 Version=0000
+N: Name="Video Bus"
+P: Phys=LNXVIDEO/video/input0
+H: Handlers=kbd event6 
+I: Bus=0010 Vendor=001f Product=0001 Version=0100
+N: Name="PC Speaker"
+P: Phys=isa0061/input0
+H: Handlers=kbd event7 
+I: Bus=0018 Vendor=04f3 Product=30b7 Version=0100
+N: Name="CUST0001:00 04F3:30B7 Mouse"
+P: Phys=i2c-CUST0001:00
+H: Handlers=event8 mouse0 
+I: Bus=0018 Vendor=04f3 Product=30b7 Version=0100
+N: Name="CUST0001:00 04F3:30B7 Touchpad"
+P: Phys=i2c-CUST0001:00
+H: Handlers=event9 mouse1 
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="HDA Intel PCH Mic"
+P: Phys=ALSA
+H: Handlers=event10 
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="HDA Intel PCH Headphone"
+P: Phys=ALSA
+H: Handlers=event11 
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="HDA Intel PCH HDMI/DP,pcm=3"
+P: Phys=ALSA
+H: Handlers=event12 
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="HDA Intel PCH HDMI/DP,pcm=7"
+P: Phys=ALSA
+H: Handlers=event13 
+I: Bus=0000 Vendor=0000 Product=0000 Version=0000
+N: Name="HDA Intel PCH HDMI/DP,pcm=8"
+P: Phys=ALSA
+H: Handlers=event14 
+
+===== sound =====
+ 0 [PCH            ]: HDA-Intel - HDA Intel PCH
+                      HDA Intel PCH at 0xb4320000 irq 146
+Codec: Realtek ALC256
+Vendor Id: 0x10ec0256
+Subsystem Id: 0x1d721709
+Codec: Intel Kabylake HDMI
+Vendor Id: 0x8086280b
+Subsystem Id: 0x80860101
+
+===== displays =====
+card1-HDMI-A-1 disconnected 
+card1-eDP-1 connected 1920x1080
+
+===== battery, backlight, sensors, sleep =====
+ls: cannot access '/sys/bus/iio/devices': No such file or directory
+/sys/class/backlight:
+intel_backlight
+
+/sys/class/power_supply:
+ACAD
+BAT1
+s2idle [deep]
+
+===== firmware boot mode =====
+UEFI
+Secure Boot (1 = on):   0
+
+===== kernel messages about firmware files and key drivers =====
+[    0.180980] SRBDS: Mitigation: Microcode
+[    0.180993] GDS: Mitigation: Microcode
+[    0.308549] ACPI: [Firmware Bug]: BIOS _OSI(Linux) query ignored
+[    0.856103] microcode: Current revision: 0x000000f6
+[    0.856105] microcode: Updated early from: 0x00000096
+[    1.668041] usb 1-7: Product: Bluetooth Radio 
+[    2.017007] wmi_bus wmi_bus-PNP0C14:00: [Firmware Info]: 00000000-0000-0000-0000-000000000000 has zero instances
+[    2.017014] wmi_bus wmi_bus-PNP0C14:00: [Firmware Info]: 00000000-0000-0000-0000-000000000000 has zero instances
+[    2.017016] wmi_bus wmi_bus-PNP0C14:00: [Firmware Info]: 00000000-0000-0000-0000-000000000000 has zero instances
+[    2.017018] wmi_bus wmi_bus-PNP0C14:00: [Firmware Info]: 00000000-0000-0000-0000-000000000000 has zero instances
+[    2.061036] usbcore: registered new interface driver rtsx_usb
+[    2.641519] i915 0000:00:02.0: [drm] Found KABYLAKE (device ID 5917) display version 9.00 stepping C0
+[    2.738703] i915 0000:00:02.0: vgaarb: deactivate vga console
+[    2.742302] i915 0000:00:02.0: vgaarb: VGA decodes changed: olddecodes=io+mem,decodes=io+mem:owns=io+mem
+[    2.744366] i915 0000:00:02.0: [drm] Finished loading DMC firmware i915/kbl_dmc_ver1_04.bin (v1.4)
+[    2.800996] [drm] Initialized i915 1.6.0 for 0000:00:02.0 on minor 1
+[    2.803215] ACPI: video: [Firmware Bug]: ACPI(PXSX) defines _DOD but not _DOS
+[    2.807877] fbcon: i915drmfb (fb0) is primary device
+[    2.807886] i915 0000:00:02.0: [drm] fb0: i915drmfb frame buffer device
+[    5.431782] systemd[1]: Clear Stale Hibernate Storage Info skipped, unmet condition check ConditionPathExists=/sys/firmware/efi/efivars/HibernateLocation-8cf2644b-4b0b-428f-9387-6d876050dc67
+[    6.508279] Bluetooth: Core ver 2.22
+[    6.508295] NET: Registered PF_BLUETOOTH protocol family
+[    6.508297] Bluetooth: HCI device and connection manager initialized
+[    6.508301] Bluetooth: HCI socket layer initialized
+[    6.508303] Bluetooth: L2CAP socket layer initialized
+[    6.508306] Bluetooth: SCO socket layer initialized
+[    6.910105] Bluetooth: hci0: RTL: examining hci_ver=08 hci_rev=000c lmp_ver=08 lmp_subver=8821
+[    6.910857] Bluetooth: hci0: RTL: rom_version status=0 version=1
+[    6.911914] Bluetooth: hci0: RTL: btrtl_initialize: key id 0
+[    6.911922] Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_fw.bin
+[    6.913910] Bluetooth: hci0: RTL: loading rtl_bt/rtl8821c_config.bin
+[    6.914273] Bluetooth: hci0: RTL: cfg_sz 10, total sz 34926
+[    6.940457] mei_hdcp 0000:00:16.0-b638ab7e-94e2-4ea2-a552-d1c54b627f04: bound 0000:00:02.0 (ops i915_hdcp_ops [i915])
+[    6.941032] input: CUST0001:00 04F3:30B7 Touchpad as /devices/pci0000:00/0000:00:15.0/i2c_designware.0/i2c-0/i2c-CUST0001:00/0018:04F3:30B7.0001/input/input10
+[    7.275234] input: CUST0001:00 04F3:30B7 Touchpad as /devices/pci0000:00/0000:00:15.0/i2c_designware.0/i2c-0/i2c-CUST0001:00/0018:04F3:30B7.0001/input/input13
+[    7.348453] snd_hda_intel 0000:00:1f.3: bound 0000:00:02.0 (ops i915_audio_component_bind_ops [i915])
+[    7.357561] rtw_8821ce 0000:02:00.0: Firmware version 24.11.0, H2C version 12
+[    7.377830] Bluetooth: hci0: RTL: fw version 0x75b8f098
+[    7.531086] snd_hda_codec_realtek hdaudioC0D0: autoconfig for ALC256: line_outs=1 (0x1b/0x0/0x0/0x0/0x0) type:speaker
+[    7.531095] snd_hda_codec_realtek hdaudioC0D0:    speaker_outs=0 (0x0/0x0/0x0/0x0/0x0)
+[    7.531098] snd_hda_codec_realtek hdaudioC0D0:    hp_outs=1 (0x21/0x0/0x0/0x0/0x0)
+[    7.531101] snd_hda_codec_realtek hdaudioC0D0:    mono: mono_out=0x0
+[    7.531103] snd_hda_codec_realtek hdaudioC0D0:    inputs:
+[    7.531105] snd_hda_codec_realtek hdaudioC0D0:      Internal Mic=0x12
+[    7.531107] snd_hda_codec_realtek hdaudioC0D0:      Mic=0x19
+[    7.554450] rtw_8821ce 0000:02:00.0 wlp2s0: renamed from wlan0
+[    8.249694] Bluetooth: BNEP (Ethernet Emulation) ver 1.3
+[    8.249699] Bluetooth: BNEP filters: protocol multicast
+[    8.249705] Bluetooth: BNEP socket layer initialized
+[    8.435823] Bluetooth: MGMT ver 1.23
+[   15.388660] Bluetooth: RFCOMM TTY layer initialized
+[   15.388686] Bluetooth: RFCOMM socket layer initialized
+[   15.388694] Bluetooth: RFCOMM ver 1.11
+[   30.843794] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   31.568668] i915 0000:00:02.0: [drm] *ERROR* Atomic update failure on pipe A (start=2792 end=2793) time 2376 us, min 1073, max 1079, scanline start 966, end 14
+[   33.617135] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   37.673795] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   38.850460] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   53.674077] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   55.804020] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   59.643786] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   61.777324] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   65.834067] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   67.750651] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   69.670703] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   71.594078] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   73.724040] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   75.644027] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   79.697343] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   81.617420] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   85.674079] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   87.804009] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   91.647280] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   93.777409] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   97.830676] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[   99.750653] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[  100.600676] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[  127.700759] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state
+[  129.830681] rtw_8821ce 0000:02:00.0: firmware failed to leave lps state

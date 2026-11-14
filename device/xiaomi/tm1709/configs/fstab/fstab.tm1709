@@ -1,0 +1,43 @@
+# Xiaomi Mi Laptop 15.6 (TM1709): everything is on one SD card.
+#
+# Assembled from device/virt/virt-common (fstab.virt-common, fstab.virt-a) and
+# device/virt/virtio-common (fstab.virtio-common), with these differences:
+#   - /data is the GPT partition "userdata" on the card, not the whole disk "vdb";
+#   - no "voldmanaged=usb" line: the card itself is a USB disk, and vold must not
+#     offer it to the user as removable storage. USB sticks are therefore not
+#     mounted for now;
+#   - no virtiofs / 9p shares and no CD-ROM.
+#
+# All partitions are found by name (/dev/block/by-name), so the same file works for
+# a USB card reader (sda) and the built-in slot (mmcblk0).
+
+# <src>                                          <mnt_point>         <type> <mnt_flags and options> <fs_mgr_flags>
+/dev/block/by-name/EFI /mnt/vendor/EFI vfat rw,discard,shortname=lower,uid=0,gid=0,dmask=007,fmask=117,context=u:object_r:efi_file:s0 nofail
+/dev/block/by-name/misc /misc emmc defaults defaults
+/dev/block/by-name/metadata /metadata ext4 nodev,noatime,nosuid,discard,data=journal,commit=1 check,formattable,first_stage_mount,metadata_csum
+/dev/block/by-name/persist /mnt/vendor/persist vfat rw,sync,shortname=lower,uid=1000,gid=1000,dmask=007,fmask=117,context=u:object_r:persist_file:s0 formattable
+/dev/block/zram0 none swap defaults zramsize=50%
+
+odm /odm ext4 noatime,ro logical,first_stage_mount
+odm /odm erofs noatime,ro logical,first_stage_mount
+product /product ext4 noatime,ro logical,first_stage_mount
+product /product erofs noatime,ro logical,first_stage_mount
+system /system ext4 noatime,ro logical,first_stage_mount
+system /system erofs noatime,ro logical,first_stage_mount
+system_dlkm /system_dlkm ext4 noatime,ro,errors=panic logical,first_stage_mount
+system_dlkm /system_dlkm erofs ro logical,first_stage_mount
+system_ext /system_ext ext4 noatime,ro logical,first_stage_mount
+system_ext /system_ext erofs noatime,ro logical,first_stage_mount
+vendor /vendor ext4 noatime,ro logical,first_stage_mount
+vendor /vendor erofs noatime,ro logical,first_stage_mount
+vendor_dlkm /vendor_dlkm ext4 noatime,ro,errors=panic logical,first_stage_mount
+vendor_dlkm /vendor_dlkm erofs ro logical,first_stage_mount
+
+/dev/block/by-name/cache /cache ext4 nodev,noatime,nosuid,discard check,formattable
+/dev/block/by-name/cache /cache f2fs nodev,noatime,nosuid,discard check,formattable
+/dev/block/by-name/boot /boot emmc defaults defaults
+/dev/block/by-name/vendor_boot /vendor_boot emmc defaults defaults
+/dev/block/by-name/recovery /recovery emmc defaults defaults
+
+/dev/block/by-name/userdata /data ext4 nodev,noatime,nosuid,discard latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,checkpoint=block
+/dev/block/by-name/userdata /data f2fs nodev,noatime,nosuid,discard,reserve_root=32768 latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,fscompress,checkpoint=fs

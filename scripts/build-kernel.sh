@@ -10,12 +10,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 require_container
 cd "$AOSP_SRC"
 
-# The kernel source must be in the tree for this stage.
-if [[ -d "$KERNEL_STASH" && ! -e kernel/virt/virtio ]]; then
-    echo "=== restoring kernel source from $KERNEL_STASH ==="
-    mkdir -p kernel/virt
-    mv "$KERNEL_STASH" kernel/virt/virtio
-fi
+# The kernel source must be usable for this stage (build-aosp.sh hides its Makefile).
+kernel_source_show
+
+install_project_device
 
 source build/envsetup.sh
 # Fetches the device trees and their dependencies on first run (roomservice).
@@ -25,13 +23,18 @@ breakfast "$AOSP_DEVICE"
 
 m ${BUILD_JOBS:+-j"$BUILD_JOBS"} prebuilt-kernel-repo
 
+# The result is at kernel-virtio/<kernel version>/<arch>/[<page size>/] in the product
+# output. Each device has its own prebuilt directory (TARGET_PREBUILT_KERNEL_USE), so
+# publishing one device's kernel leaves the others alone.
 prebuilt_dir="$(get_build_var TARGET_PREBUILT_KERNEL_DIR)"
-built="$PRODUCT_OUT_DIR/kernel-virtio"
-[[ -d "$built" ]] || die "expected build result at $built"
+[[ "$prebuilt_dir" == device/virt/kernel-virtio/* ]] || die "unexpected TARGET_PREBUILT_KERNEL_DIR: '$prebuilt_dir'"
+mapfile -t built_kernels < <(find "$PRODUCT_OUT_DIR/kernel-virtio" -type f -name kernel 2>/dev/null)
+[[ ${#built_kernels[@]} -eq 1 ]] || die "expected exactly one kernel under $PRODUCT_OUT_DIR/kernel-virtio, found ${#built_kernels[@]}"
+built="$(dirname "${built_kernels[0]}")"
 
-echo "=== publishing $built -> device/virt/kernel-virtio (build expects $prebuilt_dir) ==="
-mkdir -p device/virt/kernel-virtio
-rsync -a --delete "$built"/ device/virt/kernel-virtio/
+echo "=== publishing $built -> $prebuilt_dir ==="
+mkdir -p "$prebuilt_dir"
+rsync -a --delete "$built"/ "$prebuilt_dir"/
 
 [[ -f "$prebuilt_dir/kernel" ]] || die "no kernel at $prebuilt_dir/kernel after copy; layout mismatch"
 echo "kernel:  $(ls -l "$prebuilt_dir/kernel")"

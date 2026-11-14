@@ -1,252 +1,216 @@
-# Running LineageOS (AOSP-based) for x86_64 in QEMU
+# Android 17 (AOSP product) from the LineageOS tree in QEMU: the procedure that worked
 
-Prepared 2026-11-13.
+Built and booted on 2026-11-14. This replaces the investigation written on 2026-11-13, which followed the LineageOS wiki (installer ISO, Recovery, virt-manager) and was never run in that form.
 
-## What this gives you
+`README.md` is the short guide to the scripts. This document records what the scripts do, why, what went wrong on the way, and what was measured, so the result can be reproduced or changed without rediscovering it.
 
-An Android virtual machine that boots like a PC (UEFI → GRUB → kernel → Android) on virtio hardware, built from the LineageOS source tree with the `virtio_x86_64` target.
+## Result
 
-Two things to keep in mind:
-
-- **It is LineageOS, not Google's pure AOSP.** LineageOS is a fork of AOSP. Section 10 describes how to get closer to a plain-AOSP flavour.
-- **You have to build it.** LineageOS's build servers do not build the `virtio_*` targets, there are no prebuilt images, and there are no OTA updates. The targets are maintained by individual LineageOS maintainers and are not officially supported.
-
-The flow is: build → installer ISO → QEMU VM → install through Recovery → boot → adb.
-
-## 0. Prerequisites
-
-| Item | Requirement |
+| | |
 |---|---|
-| Host | x86_64 Linux with KVM (`/dev/kvm` present) |
-| CPU | SSE 4.2; also AVX for LineageOS 22.1 and older |
-| RAM for the build | 32 GB or more |
-| Disk for the build | 300 GB (more with ccache) |
-| Build OS | Ubuntu is what the wiki targets |
-| VM resources | 4 GB RAM, 13 GiB system disk, 2 GiB or more for userdata |
+| Android | 17 (SDK 37), build ID `CP2A.260605.016`, `userdebug` |
+| Product | `aosp_vm_x86_64` (this project), device `virtio_x86_64` (LineageOS) |
+| Source | LineageOS `lineage-24.0`, synced 2026-11-14, 1,239 repositories, shallow |
+| Kernel | 6.18.32, built from `kernel/virt/virtio` (`gki_defconfig` plus the device's fragments), 112 modules |
+| Graphics | Mesa 26.2.3 in the guest, virgl on the host's GPU (Radeon RX 5700 XT), 1280x800 |
+| Boot | UEFI (OVMF) → GRUB → kernel → Android; first boot 3.5 minutes, later boots 25-35 seconds |
+| Checked | lock screen, launcher, Settings, network (ping), adb, clean shutdown |
 
-## 1. Build environment
+Host: Manjaro Linux, 24 threads, 64 GB RAM, QEMU 11.1.2, Docker. Nothing needed `sudo`.
 
-On Manjaro, build inside an Ubuntu container and run QEMU natively on the host. Distrobox shares your home directory with the container, so the build output is visible on the host.
+## How this differs from the LineageOS wiki
+
+| Wiki | Here | Why |
+|---|---|---|
+| `lineage_virtio_x86_64` product | `aosp_vm_x86_64`, a wrapper around the tree's `aosp_virtio_x86_64` | The goal was an AOSP flavour: no LineageOS apps, branding or updater |
+| Build on Ubuntu | Ubuntu 24.04 in a Docker container, source and output bind-mounted | The host is Manjaro |
+| `m espimage-install` or `isoimage-install`, then install through Recovery | `m diskimage-vda`: a complete 13 GiB disk image with GRUB and both A/B slots | No installation step; the ISO targets exist only for LineageOS products |
+| virt-manager / libvirt | Plain `qemu-system-x86_64` | One script, no daemon |
+| Kernel built inline | Kernel built first with the LineageOS product, then used as a prebuilt | Only `lineage_*` products can build the kernel |
+
+## The procedure
+
+Each step names the script that does it and the commands underneath.
+
+### 1. Build environment: `scripts/image-build.sh`
+
+An Ubuntu 24.04 image (`docker/Dockerfile`) with the wiki's package list, plus `meson glslang-tools python3-mako python3-ply python3-yaml` for Mesa, `erofs-utils`, `kmod`, `cpio`, `zstd`, `xxd` for the kernel and images, and the `repo` tool. The container user has the host user's UID, so files on the bind mounts belong to the host user.
+
+`scripts/container.sh` runs a command in it. It mounts the source directory, the work directory and this project at the same paths as on the host, and mounts the output directory (NVMe) over `out` in the source tree (HDD).
+
+### 2. Source: `scripts/sync.sh`
 
 ```bash
-# on the host
-sudo pacman -S distrobox podman
-distrobox create -n lineage -i ubuntu:22.04
-distrobox enter lineage
+repo init -u https://github.com/LineageOS/android.git -b lineage-24.0 --git-lfs --no-clone-bundle --depth=1
+repo sync -c -j8 --no-tags --no-clone-bundle
 ```
 
-Inside the container:
+`.repo` is 35 GB. `--depth=1` matters: without it the prebuilt toolchains alone are hundreds of GB. See "An interrupted sync" below for the trap in it.
+
+### 3. Kernel: `scripts/build-kernel.sh`
 
 ```bash
-sudo apt update
-sudo apt install bc bison build-essential ccache curl flex g++-multilib gcc-multilib git git-lfs \
-  gnupg gperf imagemagick lib32readline-dev lib32z1-dev libelf-dev liblz4-tool libsdl1.2-dev \
-  libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip \
-  zlib1g-dev python-is-python3 \
-  meson glslang-tools python3-mako
-```
-
-The last line (`meson glslang-tools python3-mako`) is needed from LineageOS 22.0 on, because the virtio targets build Mesa from upstream.
-
-Install the `repo` tool and set up git:
-
-```bash
-mkdir -p ~/bin
-curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
-chmod a+x ~/bin/repo
-export PATH="$HOME/bin:$PATH"
-
-git config --global user.email "you@example.com"
-git config --global user.name "Your Name"
-git lfs install
-```
-
-Optional, speeds up rebuilds:
-
-```bash
-export USE_CCACHE=1
-export CCACHE_EXEC=/usr/bin/ccache
-ccache -M 50G
-```
-
-## 2. Get the source
-
-```bash
-mkdir -p ~/android/lineage && cd ~/android/lineage
-repo init -u https://github.com/LineageOS/android.git -b lineage-22.2 --git-lfs --no-clone-bundle
-repo sync
-```
-
-**Which branch:** the wiki's supported list is `lineage-21.0`, `lineage-22.0`, `lineage-22.1` and `lineage-22.2`, but its own `repo init` example already uses `lineage-23.0`. Start with `lineage-22.2` (Android 15), and try `lineage-23.0` (Android 16) once the setup works.
-
-## 3. Build
-
-```bash
-cd ~/android/lineage
 source build/envsetup.sh
-breakfast virtio_x86_64
-m espimage-install      # bootable installer .img
-m isoimage-install      # the same as an .iso (x86_64 only)
+breakfast virtio_x86_64            # LineageOS product; fetches the device trees and the kernel source
+m prebuilt-kernel-repo
+rsync -a --delete out/target/product/virtio_x86_64/kernel-virtio/6.18/x86_64/ \
+                  device/virt/kernel-virtio/6.18/x86_64/
 ```
 
-Output, in `out/target/product/virtio_x86_64/`:
+12 minutes of building (13 with the setup). The result is `kernel` (a 28 MB bzImage), 112 `.ko` files and `.kernel_version.txt`.
 
-- `lineage-*-UNOFFICIAL-virtio_x86_64.img`
-- `lineage-*-UNOFFICIAL-virtio_x86_64.iso`
-
-Options:
-
-- **Smaller system disk:** run `export AB_OTA_UPDATER=false` before `breakfast` for a non-A/B layout. The system disk then needs 5 GiB instead of 13 GiB.
-- **Other variants:** `virtio_x86_64_car` (Automotive), `virtio_x86_64_tv` (Android TV), `virtio_x86_64_go` (Android Go).
-
-## 4. Prepare the VM files
-
-On the host:
+### 4. Android: `scripts/build-aosp.sh`
 
 ```bash
-sudo pacman -S qemu-desktop edk2-ovmf android-tools
-
-mkdir -p ~/vm/lineage && cd ~/vm/lineage
-qemu-img create -f qcow2 system.qcow2 13G
-qemu-img create -f qcow2 userdata.qcow2 8G
-cp /usr/share/edk2/x64/OVMF_VARS.4m.fd OVMF_VARS.fd
-ln -s ~/android/lineage/out/target/product/virtio_x86_64/lineage-*-UNOFFICIAL-virtio_x86_64.iso install.iso
+mv kernel/virt/virtio/Makefile kernel/virt/virtio/Makefile.parked   # makes the device use the prebuilt
+source build/envsetup.sh
+source vendor/lineage/vars/aosp_target_release                     # aosp_target_release=cp2a
+export TARGET_PRODUCT=aosp_vm_x86_64 TARGET_RELEASE=$aosp_target_release TARGET_BUILD_VARIANT=userdebug
+export LINEAGE_BUILD=
+m -j8 diskimage-vda
 ```
 
-On Ubuntu the firmware files are `/usr/share/OVMF/OVMF_CODE_4M.fd` and `/usr/share/OVMF/OVMF_VARS_4M.fd`.
+Before that, the script copies `device/local/products/` from this project into the tree. `OUT_DIR` must be unset.
 
-## 5. Start the VM
+Output: `out/target/product/virtio_x86_64/disk-vda.img`, 13 GiB (EFI, a 12 GiB `super` with both slots, boot, vendor_boot, persist and so on). 171,409 build steps.
 
-> This command is a translation of the wiki's virt-manager settings into plain QEMU. It has not been run, so expect to adjust it. The wiki's own route is virt-manager.
+### 5. VM disks: `scripts/vm-create.sh`
+
+```bash
+qemu-img convert -O qcow2 disk-vda.img ~/aosp/vm/vda.qcow2     # 2.0 GB as qcow2
+qemu-img create -f qcow2 ~/aosp/vm/vdb.qcow2 16G               # userdata; Android formats the whole disk
+cp /usr/share/edk2/x64/OVMF_VARS.4m.fd ~/aosp/vm/OVMF_VARS.fd
+```
+
+### 6. Run: `scripts/vm-run.sh`
 
 ```bash
 qemu-system-x86_64 \
-  -machine q35,accel=kvm,memory-backend=mem -cpu host -smp 4 -m 4G \
-  -object memory-backend-memfd,id=mem,size=4G,share=on \
+  -machine q35,accel=kvm -cpu host -smp 6 -m 6G \
   -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/x64/OVMF_CODE.4m.fd \
   -drive if=pflash,format=raw,file=OVMF_VARS.fd \
-  -drive if=virtio,format=qcow2,file=system.qcow2 \
-  -drive if=virtio,format=qcow2,file=userdata.qcow2 \
-  -cdrom install.iso \
-  -device virtio-vga -display gtk \
-  -device qemu-xhci -device usb-tablet -device usb-kbd \
-  -netdev user,id=n0,hostfwd=tcp::5555-:5555 -device virtio-net-pci,netdev=n0 \
-  -audiodev pa,id=a0 -device AC97,audiodev=a0 \
+  -device qemu-xhci,id=xhci,addr=04.0 -device usb-kbd,bus=xhci.0 -device usb-tablet,bus=xhci.0 \
+  -drive if=none,id=vda,format=qcow2,discard=unmap,file=vda.qcow2 \
+  -device virtio-blk-pci,drive=vda,bootindex=0,addr=05.0 \
+  -drive if=none,id=vdb,format=qcow2,discard=unmap,file=vdb.qcow2 \
+  -device virtio-blk-pci,drive=vdb,addr=06.0 \
+  -device virtio-vga-gl,xres=1280,yres=800,addr=01.0 -display sdl,gl=on \
+  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:5555-:5555,hostfwd=tcp:127.0.0.1:5554-:5554 \
+  -device virtio-net-pci,netdev=n0,addr=07.0 \
+  -device virtio-rng-pci,addr=08.0 \
+  -audiodev pipewire,id=a0 -device AC97,audiodev=a0,addr=09.0 \
+  -device virtio-serial-pci,addr=0a.0 \
+  -chardev socket,id=con0,path=console.sock,server=on,wait=off -device virtconsole,chardev=con0 \
+  -chardev file,id=con1,path=logcat.log -device virtconsole,chardev=con1 \
+  -qmp unix:qmp.sock,server=on,wait=off \
   -serial mon:stdio
 ```
 
-What each part maps to in the wiki's recipe:
+The parts that are not obvious:
 
-| QEMU option | Wiki setting |
-|---|---|
-| `-machine q35` | Chipset Q35 |
-| the two `pflash` drives | UEFI firmware (OVMF) |
-| `memory-backend-memfd ... share=on` | "Enable shared memory" |
-| first `if=virtio` drive | Main disk, 13 GiB for A/B |
-| second `if=virtio` drive | Userdata disk, 2 GiB or more |
-| `-cdrom` | Installer ISO as a SATA CD-ROM |
-| `-device virtio-vga` | Video model Virtio |
-| `usb-tablet`, `usb-kbd` | Tablet input; keyboard must be USB or PS/2, not VirtIO |
-| `-device AC97` | Sound: AC97 |
-| `-serial mon:stdio` | Serial console 1: GRUB menu and kernel messages |
+- **`addr=01.0` on the GPU, and fixed addresses everywhere else.** See "The GPU's PCI address" below. This is the one setting that decides between a working screen and a black one.
+- **`-display sdl` with `xres`/`yres`.** See "Screen size" below.
+- **The system disk must be the first virtio disk (`vda`) and userdata the second (`vdb`).** The boot configuration has `androidboot.partition_map=vdb,userdata`.
+- **Keyboard and pointer are USB devices.** The wiki says VirtIO input does not work.
+- **The two virtio consoles** are Android's shell console (`androidboot.console=hvc0`) and its crash log (`androidboot.seriallogging=hvc1`).
 
-For GPU acceleration, replace the video line with:
+Then:
 
 ```bash
-  -device virtio-vga-gl -display gtk,gl=on \
+adb connect localhost:5555
+adb shell getprop sys.boot_completed      # 1 when booted
+adb exec-out screencap -p > shot.png
+adb shell reboot -p                       # shuts down; QEMU exits with status 0
 ```
 
-## 6. Install
+## What an AOSP product needs in the LineageOS tree
 
-1. The VM starts in the installer's boot menu. Choose **Install LineageOS**.
-2. In LineageOS Recovery: **Factory reset → Format data/factory reset → Format data**.
-3. **Apply update → Choose INSTALL**, and select the `lineage-*-UNOFFICIAL-virtio_x86_64.zip` it offers.
-4. **Reboot system now**.
+The tree contains an `aosp_virtio_x86_64` product, but only `lineage_*` products are kept working. It failed in five places. The fixes are in `device/local/products/aosp_in_lineage_tree.mk`, which the wrapper product `aosp_vm_x86_64` inherits before the upstream product, and in how `scripts/env.sh` hides the kernel source.
 
-Then stop the VM and remove the `-cdrom install.iso` line from the command.
+| # | Where and when | Message | Cause | Fix |
+|---|---|---|---|---|
+| 1 | Soong, 1 minute | `module "prebuilt_libprotobuf-cpp-full-21.12-vendorcompat" already defined` | `hardware/lineage/compat` and `prebuilts/misc/protobuf_vendorcompat` define the same modules; LineageOS products exclude the second | `PRODUCT_SOURCE_ROOT_DIRS += -prebuilts/misc/protobuf_vendorcompat` (and `-kernel/platform`) |
+| 2 | Soong, 2 minutes | `vendor/lineage/build/soong/Android.bp ... unknown variable '$(KERNEL_BUILD_OUT_PREFIX)'` | The kernel-header generator modules expect Soong variables that are exported only when `LINEAGE_BUILD` is set | Define the `lineageVarsPlugin` variables, empty |
+| 3 | Kati, 3 minutes | `Missing compilation artifacts ... org.lineageos.platform.odex` | `build/make/target/product/media_system.mk` lists `org.lineageos.platform` as a system server jar for every product | Add `org.lineageos.platform`, `org.lineageos.platform-res`, `LineageSettingsProvider` |
+| 4 | Ninja, at 86% | `rev-parse: [Errno 2] No such file or directory: '.../kernel/virt/virtio'` in the `build-manifest.xml` step | `vendor/lineage/build/tasks/build-manifest_xml.mk` runs `repo manifest -r`, which needs the directory of every repository; an earlier version of the script moved the kernel source out of the tree | Keep the directory, rename only its `Makefile` |
+| 5 | Kati, 1 minute | `vendor/lineage/build/tasks/kernel.mk:812: error: overriding commands for target '.../kernel'` | With the directory present, LineageOS's kernel makefile sets up an inline kernel build that collides with the prebuilt | `TARGET_NO_KERNEL_OVERRIDE := true`, as LineageOS's GSI and Cuttlefish products do |
 
-## 7. First boot
+### What the result is, and is not
 
-At the boot menu, the first entry boots LineageOS with Mesa graphics. If you run without 3D acceleration and get a black screen, choose **Advanced options → LineageOS (...) (Swiftshader graphics)** for software rendering.
+- The package set and product configuration are AOSP's (`full_base.mk`): AOSP launcher, no LineageOS apps, no updater, no LineageOS branding or overlays.
+- The platform repositories are LineageOS's forks. `frameworks/base` loads resources from `org.lineageos.platform` and reads LineageSettings, so that library and its settings provider are in the image. They are the only two LineageOS packages (`pm list packages | grep lineage`).
+- LineageOS's own system services are not started. Their feature declarations are left out on purpose, because their SELinux rules (`device/lineage/sepolicy`) are included only when `LINEAGE_BUILD` is set. The framework and SystemUI look two of them up anyway (`lineagehardware`, `lineageglobalactions`), which shows as SELinux `find` denials in the log and has no visible effect.
+- Settings is LineageOS's fork and shows "LineageOS version: Unknown".
+- `adb root` does nothing: LineageOS's `adbd` asks `adbroot_service`, which this product lacks. `adb shell su 0 COMMAND` works. adb needs no authorization.
+- Pure Google AOSP would mean moving the device trees to a checkout of Google's manifest and replacing the LineageOS-only dependencies. That was not attempted.
 
-## 8. Connect
+## Problems on the way, and what they teach
 
-- **adb over the network:** the guest accepts adb over its virtual Ethernet. With the port forward in the command above:
+### An interrupted sync turns into a full-history download
 
-  ```bash
-  adb connect localhost:5555
-  adb shell
-  ```
+`repo` (v2.73) keeps `--depth=1` only for repositories that are new or already shallow. An interrupted attempt leaves empty repository directories behind, and the next attempt fetches those with their whole history. After a network outage the second attempt was downloading hundreds of GB. `sync.sh` now runs `scripts/reset-unfetched.py --apply` before every attempt; it removes never-finished repositories so they count as new. To check a running sync: `docker top aosp-sync -eo args | grep 'git fetch'` should show `--depth=1`.
 
-- **adb over VSOCK (alternative):** add `-device vhost-vsock-pci,guest-cid=3` to the QEMU command, then `adb connect vsock:3:5555`.
-- **Serial console:** GRUB and kernel messages appear in the terminal where QEMU runs.
-- **Fastboot:** in Recovery, **Advanced → Enter fastboot**, then `fastboot -s tcp:<VM IPv4 shown in the menu header> <command>`.
+### `OUT_DIR` must not be set
 
-## 9. Updating after a rebuild
+Android 17 builds with siso, which finds its configuration relative to the source tree. With an absolute `OUT_DIR` the build stops after about five minutes with `failed to load @config//main.star: open main.star: no such file or directory`. The output directory is therefore the default `out`, and the NVMe directory is bind-mounted over it.
 
-There are no OTA updates. After changing the source, rebuild and install the new build manually. The wiki notes that ADB sideload works over Ethernet or VSOCK since 22.1. The exact update procedure was not checked for this guide.
+### Memory
 
-## 10. Getting a plain-AOSP flavour (optional)
+At the default parallelism (26 jobs on 24 threads) the build ran for 2 h 18 min, reached 79%, and ran out of memory: about a dozen JVMs with 4 GB heaps (R8, kotlinc) next to siso's own 17 GB, a load average above 200, and the kernel's OOM killer. With `BUILD_JOBS=8` it used far less (25-29 GB stayed free) and the remaining 21% took an hour. Stopped builds resume where they were.
 
-`breakfast virtio_x86_64` selects the `lineage_virtio_x86_64` product: AOSP plus LineageOS's additions from `vendor/lineage`. An `aosp_*` product for the same device would build the stock AOSP package set without those additions.
+### The GPU's PCI address
 
-Whether the virtio device tree ships such a product was not confirmed for this guide. Check after the sync:
+The first boot reached `sys.boot_completed=1` with a black 640x480 screen. SystemUI and Launcher3 were crashing in a loop with `SIGSEGV` in a thread named `llvmpipe-N`: the whole system was rendering in software, although the kernel reported `virtio_gpu` with `+virgl`.
 
-```bash
-cd ~/android/lineage
-grep -r "PRODUCT_NAME" device/virt/*/*.mk
-```
+The cause is in the guest's SELinux policy. `device/virt/virtio-common/sepolicy/vendor/genfs_contexts` labels the GPU's sysfs directory by PCI address: `0000:00:01.0` for "libvirt-qemu x86_64", plus `00:02.0` and `00:03.0` for other hypervisors. Mesa identifies the GPU by reading `/sys/dev/char/226:128/device/uevent`. QEMU had placed the GPU at `00:04.0` (after the USB controller and the two disks), so the file had the generic `sysfs` label, every graphics process was denied reading it, and Mesa fell back to llvmpipe without a message. The USB controller sat at `00:01.0` and the disks at `00:02.0` and `00:03.0`, labelled as GPUs.
 
-- **If `aosp_virtio_x86_64` exists:** select it with `lunch` instead of `breakfast`. Run `lunch` with no arguments to list the valid target strings.
-- **If it does not:** add one. LineageOS's real-PC tree has a model for this, `aosp_basic_x86_64_pc.mk`. A sketch for the virtio device (adjust the paths to what you find in `device/virt/`):
+How it was found: `dumpsys SurfaceFlinger | grep GLES:` named llvmpipe; a root shell (permissive domain) running `bootanimation` got virgl; the kernel log on the serial console had hundreds of `avc: denied { read } ... name="uevent" ... tcontext=u:object_r:sysfs:s0` lines. The logcat buffer had already been overwritten by the crash loop, so the kernel log was the only place that still showed them.
 
-  ```make
-  # device/virt/<dir>/aosp_virtio_x86_64.mk
-  $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
-  $(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
-  $(call inherit-product, device/virt/<dir>/device.mk)
+With the GPU at `00:01.0` the renderer is `virgl (AMD Radeon RX 5700 XT ...)` and the crashes are gone.
 
-  PRODUCT_NAME := aosp_virtio_x86_64
-  PRODUCT_DEVICE := virtio_x86_64
-  PRODUCT_BRAND := Android
-  PRODUCT_MODEL := AOSP on virtio x86_64
-  ```
+### Screen size
 
-  Then add the file to `PRODUCT_MAKEFILES` in that directory's `AndroidProducts.mk`.
+QEMU's GTK window tells the guest to prefer a screen mode of the window's size. While the guest kernel takes over the display, QEMU shows a 640x480 placeholder, the window shrinks to it, and Android boots at 640x480. The SDL window reports only resizes made by the user, so the GPU device's `xres`/`yres` properties hold. `vm-run.sh` therefore uses SDL by default with `VM_RES` (1280x800). With GTK, the size can be set in GRUB under Settings → Display resolution, which adds `virtio_gpu.force_resolution=` to the kernel command line and is remembered on the `persist` partition.
 
-Limits of this approach:
+### Smaller ones
 
-- The platform source in a LineageOS checkout (`frameworks/base` and the rest) is still LineageOS's fork. The result is LineageOS code without the LineageOS extras, not Google's pure AOSP.
-- The device's `device.mk` and the image-building targets may assume LineageOS pieces. Expect to fix build errors.
-- For pure AOSP you would move the device tree into a checkout of Google's AOSP manifest and bring along or replace the LineageOS-only dependencies (for example `device/virt/virt-common` and the GRUB prebuilts in `prebuilts/bootmgr`). That is real porting work.
+- **Unix socket paths are limited to 107 characters.** The VM directory must have a short path.
+- **`-display egl-headless` with GPU acceleration segfaults inside the host's Mesa when QEMU exits** (seen in the dry run before Android existed). The windowed modes exit cleanly.
+- **QMP `screendump` returns `no surface`** once the guest draws through the GPU. It works in the firmware and in GRUB.
+- **The ACPI power button** (`system_powerdown`) is a short press for Android: the screen turns off.
+- **SurfaceFlinger aborts once per boot** with "couldn't find an OpenGL ES implementation": it starts before the device's GPU detection (`virtgpu_detect`) has set `ro.hardware.egl`. init restarts it.
+- **`/usr/bin/qemu-img: No such file or directory`** in the build log comes from the device's UTM template task and is harmless.
 
-## 11. Known issues and troubleshooting
+## Measured
 
-| Symptom | What to check |
+| Step | Time | Notes |
+|---|---|---|
+| Container image | a few minutes | |
+| Source sync | hours at 4-5 MiB/s | Three attempts over two days; the last one, after the repair, ran 43 minutes |
+| Kernel stage | 13 minutes | |
+| Android build | about 3 h 20 min | 2 h 18 min (default parallelism, to 79%), 50 min and 10 min (`BUILD_JOBS=8`) |
+| VM disk creation | 6 seconds | |
+| First boot | 3.5 minutes | Formats userdata, unpacks the compressed system modules (APEX files) |
+| Later boots | 25-35 seconds | |
+
+| Directory | Size |
 |---|---|
-| Wrong display colours | Known issue with SwiftShader graphics |
-| Video playback broken | Known issue with Mesa graphics |
-| Black screen after boot | Use the SwiftShader boot entry, or enable `virtio-vga-gl` |
-| QEMU refuses to start with KVM | `/dev/kvm` missing; enable virtualization in firmware, add your user to the `kvm` group |
-| Firmware file not found | OVMF paths differ per distro; see section 4 |
-| Keyboard does not work | Use a USB or PS/2 keyboard device, not VirtIO |
-| `adb connect` fails | Confirm the VM has network, and check Developer options for ADB settings |
-| VM does not boot on an older CPU | SSE 4.2 is required (AVX too for 22.1 and older) |
+| `.repo` in the source tree | 35 GB |
+| Build output (`~/aosp/out`) | 133 GB |
+| ccache | 9 GB |
+| VM (`vda.qcow2`, `vdb.qcow2` after a few boots) | 3 GB |
 
-## What is verified and what is not
+## Not tested
 
-**Taken from the LineageOS wiki:** targets, supported branches, package list, build commands, output files, VM settings, installation steps, adb and console access, known issues.
-
-**Adapted for this guide and not tested:**
-
-- the plain-QEMU command line in section 5
-- the Manjaro package names and firmware paths
-- the distrobox build setup
-- the `aosp_virtio_x86_64.mk` sketch in section 10
+- `--no-gl` and `--headless` with the built image, and the software-rendering GRUB entries
+- Recovery, fastbootd, the second A/B slot, updating after a rebuild
+- Sound, video playback, camera, Bluetooth and Wi-Fi emulation inside Android
+- `lunch` instead of the environment variables for selecting the AOSP product
+- The LineageOS product (`PRODUCT_PREFIX=lineage`), which was the fallback and was not needed
 
 ## Sources
 
 - LineageOS wiki, "Building and installing for libvirt QEMU virtual machine": https://wiki.lineageos.org/libvirt-qemu
-- Newer mirror of the same page: https://lineage-wiki.mainlining.org/libvirt-qemu.html
-- LineageOS basic x86_64 PC device tree: https://github.com/LineageOS/android_device_pc_basic_x86_64_pc
-- `aosp_basic_x86_64_pc.mk`: https://github.com/LineageOS/android_device_pc_basic_x86_64_pc/blob/lineage-24.0/aosp_basic_x86_64_pc.mk
+- Device trees (branch `lineage-24.0`): https://github.com/LineageOS/android_device_virt_virtio_x86_64, https://github.com/LineageOS/android_device_virt_virtio-common, https://github.com/LineageOS/android_device_virt_virt-common, https://github.com/LineageOS/android_device_mainline_common
+- Community QEMU launcher for the same disk images: https://github.com/jqssun/android-lineage-qemu
+- Files in the source tree that explain the behaviour described above: `vendor/lineage/build/envsetup.sh`, `vendor/lineage/build/tasks/kernel.mk`, `vendor/lineage/build/tasks/build-manifest_xml.mk`, `device/virt/virt-common/build/tasks/01-diskimage.mk`, `device/virt/virtio-common/sepolicy/vendor/genfs_contexts`, `device/virt/virt-common/bootmgr/grub/grub-boot.cfg`

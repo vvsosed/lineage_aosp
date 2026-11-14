@@ -3,7 +3,8 @@
 #   scripts/container.sh scripts/sync.sh
 # Safe to re-run; it resumes an interrupted sync.
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/env.sh"
 require_container
 
 # One-time setup in the container's own home (not your real home).
@@ -18,15 +19,28 @@ ccache -o compression=true
 mkdir -p "$AOSP_SRC"
 cd "$AOSP_SRC"
 
+# build-aosp.sh hides the kernel source's Makefile; undo that so the tree is clean for repo.
+kernel_source_show
+
 if [[ ! -d .repo/manifests ]]; then
     # --depth=1: no git history, which cuts the download substantially.
     repo init -u https://github.com/LineageOS/android.git -b "$AOSP_BRANCH" \
         --git-lfs --no-clone-bundle --depth=1 </dev/null
 fi
 
+# A project that an earlier attempt initialised but never finished downloading is no longer
+# "new" to repo, which then drops --depth=1 and fetches its full history (hundreds of GB for
+# the prebuilt toolchains). Make such projects new again before every attempt.
+reset_unfetched() {
+    repo list > "$HOME/repo-list.txt" </dev/null
+    python3 "$script_dir/reset-unfetched.py" --src "$AOSP_SRC" --list "$HOME/repo-list.txt" --apply
+}
+
 jobs="${SYNC_JOBS:-8}"
 attempt=1
-until repo sync -c -j"$jobs" --no-tags --no-clone-bundle; do
+while true; do
+    reset_unfetched
+    repo sync -c -j"$jobs" --no-tags --no-clone-bundle && break
     (( attempt >= 4 )) && die "repo sync failed $attempt times"
     attempt=$(( attempt + 1 ))
     jobs=4

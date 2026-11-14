@@ -2,10 +2,13 @@
 """Minimal QMP client for the VM started by vm-run.sh.
 
   qmp.py status                    VM run state
-  qmp.py screenshot FILE.png       save what the VM's screen shows
+  qmp.py screenshot FILE.png       save what the VM's screen shows. Works in the firmware and
+                                   in GRUB; once Android draws with the GPU, QEMU answers
+                                   "no surface": use adb exec-out screencap -p > FILE.png
   qmp.py key KEY [KEY ...]         press keys one after another, e.g.: key down down ret
                                    a combination is written with '+': key ctrl+alt+f2
-  qmp.py powerdown                 ACPI power button (clean Android shutdown)
+  qmp.py powerdown                 ACPI power button. Android treats it as a short press
+                                   (screen off or on); to shut down: adb shell reboot -p
   qmp.py quit                      stop QEMU immediately
   qmp.py raw '{"execute": ...}'    send any QMP command
 

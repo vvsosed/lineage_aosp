@@ -1,0 +1,26 @@
+// Firmware files that external/linux-firmware-mainline does not carry.
+// The files are copied in by scripts/notebook-firmware.sh; see README.md here.
+
+prebuilt_firmware {
+    name: "tm1709_firmware_bluetooth",
+    srcs: [
+        "rtl_bt/rtl8821c_config.bin",
+        "rtl_bt/rtl8821c_fw.bin",
+    ],
+    dsts: [
+        "rtl_bt/rtl8821c_config.bin",
+        "rtl_bt/rtl8821c_fw.bin",
+    ],
+    vendor: true,
+}
+
+prebuilt_firmware {
+    name: "tm1709_firmware_i915",
+    srcs: [
+        "i915/kbl_dmc_ver1_04.bin",
+    ],
+    dsts: [
+        "i915/kbl_dmc_ver1_04.bin",
+    ],
+    vendor: true,
+}
