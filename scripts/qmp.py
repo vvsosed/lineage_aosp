@@ -12,7 +12,8 @@
   qmp.py quit                      stop QEMU immediately
   qmp.py raw '{"execute": ...}'    send any QMP command
 
-The socket is $VM_DIR/qmp.sock (VM_DIR defaults to ~/aosp/vm).
+The socket is $VM_DIR/qmp.sock. VM_DIR defaults to ~/aosp/vm, or to ~/aosp/vm-car
+when AOSP_DEVICE=virtio_x86_64_car is set (the same rule as scripts/env.sh).
 """
 import json
 import os
@@ -22,7 +23,13 @@ import time
 
 
 def sock_path():
-    vm_dir = os.environ.get("VM_DIR") or os.path.expanduser("~/aosp/vm")
+    vm_dir = os.environ.get("VM_DIR")
+    if not vm_dir:
+        work = os.environ.get("AOSP_WORK") or os.path.expanduser("~/aosp")
+        device = os.environ.get("AOSP_DEVICE", "")
+        prefix = "virtio_x86_64_"
+        name = "vm-" + device[len(prefix):] if device.startswith(prefix) else "vm"
+        vm_dir = os.path.join(work, name)
     return os.path.join(vm_dir, "qmp.sock")
 
 

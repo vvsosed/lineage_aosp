@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<overlay>
+    <item target="string/config_userNoticeUiService" value="@string/config_userNoticeUiService" />
+</overlay>

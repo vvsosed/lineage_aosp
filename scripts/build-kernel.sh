@@ -8,6 +8,9 @@
 set -eo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 require_container
+# The Automotive devices use the kernel of the device they are built on.
+[[ "$AOSP_DEVICE" != *_car ]] \
+    || die "$AOSP_DEVICE has no kernel of its own; run this stage with AOSP_DEVICE=${AOSP_DEVICE%_car}"
 cd "$AOSP_SRC"
 
 # The kernel source must be usable for this stage (build-aosp.sh hides its Makefile).

@@ -1,0 +1,16 @@
+//
+// CarService settings of this project's Android Automotive products
+// (aosp_virtio_x86_64_car, aosp_tm1709_car). See res/values/config.xml.
+//
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "CarServiceOverlayLocal",
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    product_specific: true,
+}

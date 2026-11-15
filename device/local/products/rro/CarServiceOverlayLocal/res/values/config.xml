@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- No "initial user notice" at first start. AOSP's default is a demo screen from the
+         KitchenSink test app that says "not for product"; empty switches the feature off. -->
+    <string name="config_userNoticeUiService" translatable="false"></string>
+</resources>

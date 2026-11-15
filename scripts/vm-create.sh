@@ -20,7 +20,7 @@ mkdir -p "$VM_DIR"
 if [[ -e "$VM_DIR/vda.qcow2" && $force -eq 0 ]]; then
     die "$VM_DIR/vda.qcow2 exists; use --force to recreate the VM (this wipes it)"
 fi
-[[ ! -S "$VM_DIR/qmp.sock" ]] || ! pgrep -f "qmp.sock" >/dev/null || die "the VM appears to be running; stop it first"
+[[ ! -S "$VM_DIR/qmp.sock" ]] || ! pgrep -f "$VM_DIR/qmp.sock" >/dev/null || die "the VM appears to be running; stop it first"
 
 echo "system disk:  $img -> $VM_DIR/vda.qcow2"
 qemu-img convert -O qcow2 "$img" "$VM_DIR/vda.qcow2"

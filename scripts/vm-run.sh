@@ -22,6 +22,8 @@
 #
 # Environment: VM_CPUS (default 6), VM_MEM (default 6G),
 #              VM_RES (default 1280x800): Android's screen size, WIDTHxHEIGHT
+#              AOSP_DEVICE=virtio_x86_64_car: the Android Automotive VM (disks in ~/aosp/vm-car).
+#              Only one VM can run at a time: both use ports 5554 and 5555 on this PC.
 #
 # While it runs:
 #   adb connect localhost:5555        adb (no authorization prompt in this build)
@@ -43,7 +45,7 @@ while [[ $# -gt 0 ]]; do
         --serial-log) serial_log=1 ;;
         --card) [[ $# -ge 2 ]] || die "--card needs an image file"; card="$2"; shift ;;
         --) shift; break ;;
-        -h|--help) sed -n '2,31p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) die "unknown option: $1" ;;
     esac
     shift
@@ -72,7 +74,7 @@ else
     for f in "$vars" "$VM_DIR/vda.qcow2" "$VM_DIR/vdb.qcow2"; do
         [[ -f "$f" ]] || die "missing $f; run scripts/vm-create.sh first"
     done
-    name="Android (virtio x86_64)"
+    name="Android ($AOSP_DEVICE)"
     disks=(
         -drive if=none,id=vda,format=qcow2,discard=unmap,file="$VM_DIR/vda.qcow2"
         -device virtio-blk-pci,drive=vda,bootindex=0,addr=05.0

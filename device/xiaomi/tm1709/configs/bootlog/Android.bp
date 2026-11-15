@@ -1,0 +1,9 @@
+// Boot log on the card's cache partition; bootlog.sh explains.
+
+sh_binary {
+    name: "tm1709_bootlog",
+    src: "bootlog.sh",
+    filename: "tm1709-bootlog.sh",
+    init_rc: ["bootlog.rc"],
+    vendor: true,
+}

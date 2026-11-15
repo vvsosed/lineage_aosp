@@ -28,6 +28,12 @@ PRODUCT_PACKAGES += \
     fstab.tm1709 \
     fstab.tm1709.vendor_ramdisk
 
+# Kernel log and logcat of the last three boots, kept on the unencrypted cache
+# partition so that a boot that fails can be examined on another machine
+# (configs/bootlog/bootlog.sh; read with scripts/card-check.py)
+PRODUCT_PACKAGES += \
+    tm1709_bootlog
+
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.
 #   Wi-Fi     rtw88/rtw8821c_fw.bin              (external/linux-firmware-mainline)

@@ -27,13 +27,32 @@ Built on top of the VM build: the same source tree, a notebook device configurat
 | Piece | State |
 |---|---|
 | Hardware inventory (`docs/hardware/tm1709/`) | Collected on the notebook |
-| `scripts/card-write.sh` | Tested with image files and with the refusal cases; not yet used on a real card |
-| Kernel (`device/xiaomi/tm1709/configs/kernel/tm1709.config`) | Built on 2026-11-14 in 12 minutes: kernel 6.18.32 and 117 modules in `device/virt/kernel-virtio/6.18-tm1709/x86_64/`. Every notebook option is in the built configuration (NVMe and SATA are off). Not run on the notebook |
+| `scripts/card-write.sh` | Tested with image files and with the refusal cases, and used on the real 32 GB card on 2026-11-14 (the notebook boots from it, `userdata` is partition 12, 25 GiB) |
+| Kernel (`device/xiaomi/tm1709/configs/kernel/tm1709.config`) | Built on 2026-11-14 in 12 minutes: kernel 6.18.32 and 117 modules in `device/virt/kernel-virtio/6.18-tm1709/x86_64/`. Every notebook option is in the built configuration (NVMe and SATA are off). Runs on the notebook; the internal disks have no driver, as intended |
 | Android image (product `aosp_tm1709`: compact layout, own fstab, GRUB entries, SELinux labels) | Built on 2026-11-14: `~/aosp/out/target/product/tm1709/disk-vda.img`, 5 GiB, 11 minutes after the VM build (the compiled code is shared) |
 | Firmware files (`scripts/notebook-firmware.sh`) | In the image under `/vendor/firmware`: Wi-Fi, Bluetooth, Ethernet, graphics |
 | Test in the VM (`scripts/vm-run.sh --card FILE`) | Done on 2026-11-14: the image boots from an emulated USB card reader (first boot about 2 minutes), `/data` is the card's own `userdata` partition (23 GB of a 29 GB card image), and Settings opens. This used the menu entry for the VM's GPU. The notebook's entry was checked as far as the VM allows: GRUB loads the kernel with the Intel settings and Android loads the `i915` driver |
-| First boot on the notebook | Not done. It needs the card written with `sudo scripts/card-write.sh` and the notebook started from it |
-| Screen, keyboard, touchpad, network, Wi-Fi, sound, battery, Bluetooth, webcam on the notebook | Not tested. The drivers are in the kernel; Android-side settings for battery, backlight and sound are still the virtual machine's |
+| First boot on the notebook | Done on 2026-11-14 from the card in a USB reader, with the "Intel graphics" entry. The first boot took 4 min 38 s, about 3 minutes of it unpacking system modules onto the card (once). `/data` is 24 GB. Checked over adb on Wi-Fi; the logs are in `~/aosp/logs/tm1709-first-boot-2026-11-14/` |
+
+Hardware on the notebook, as checked over adb on 2026-11-14 (first boot, image of 2026-11-14):
+
+| Hardware | State |
+|---|---|
+| Screen | Works: 1920x1080 at 60 Hz, drawn by the GPU (`GLES: Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2)`) |
+| Keyboard, touchpad | Work (used to set up Wi-Fi). Android also sees the lid switch and the power button |
+| Wi-Fi | Works: connected, adb runs over it. The kernel logs `firmware failed to leave lps state` again and again (64 times in 15 minutes), a power-saving problem of the `rtw88` driver. Not fixed |
+| Wired network | Driver and firmware loaded, `eth0` exists. Not tested with a cable |
+| Bluetooth | Firmware loaded, Android reports Bluetooth on. No device paired yet |
+| Sound | Android opens the ALC256 playback device without errors. Not confirmed by ear; microphone not tested |
+| Battery | Not working: Android shows made-up values (85 %). The kernel has the real ones (`BAT1`), but SELinux stops Android's battery service from reading them |
+| Screen brightness | Not working: Android has no backlight control, the screen stays at full brightness |
+| Webcam | Not working: the kernel has it (`/dev/video0`), Android has no camera service for it, and the Camera app crashes |
+| Built-in card slot | Not tested; this boot was from the USB reader |
+| Restart | Works, but not every boot is a good one with this card reader. Before 2026-11-15 a restart always ended in a restart loop and only the first boot after writing the card succeeded. With the card reader setting of the next row all three boots since then completed (about 2 minutes each). Two were clean: no errors in the kernel log and every file as in the build. One came up without Wi-Fi: the reader had delivered garbage for a part of `libcrypto.so` in the Wi-Fi module, and `wpa_supplicant` crashed at each of its 185 starts until the notebook was switched off and on. `scripts/notebook-check.py ADDRESS` checks the boot that is running; with `--restarts N` it also restarts the notebook N times and checks each boot. The image keeps the kernel log and logcat of its last three boots on the card's `cache` partition, which is not encrypted; `scripts/card-check.py` extracts them on this PC |
+| Reading the card (USB reader `14cd:1212`, USB 2.0) | **The reader is faulty, and the setting below only makes the fault rare.** It returns wrong data, without reporting an error, when several files are read at the same time with its normal transfers of up to 120 KiB: whole 512-byte packets filled with one repeated value, or 120 KiB taken from 64 KiB before the address asked for. One stream of reads never failed (about 12 GiB), and neither did writes (900 MiB read back). Measured on 2026-11-15 with eight readers over all 3,519 image files (2.09 GiB per pass): 2 damaged files in 3 passes, 13 in 3 passes with the BFQ scheduler, none in 5 passes once transfers were limited to 32 KiB. The image therefore sets `usb-storage.quirks=14cd:1212:m` (at most 32 KiB per transfer; that test ran about 20 % slower). With it a second test closer to a boot (12 readers, including the files inside the mounted system modules, and a writer; 2.5 GiB per pass) found nothing wrong in 10 passes, and yet one of the first three boots read garbage of the same kind (see Restart). Android does not notice such a read: the system partitions are not verified, so the damaged copy stays in memory until the next boot and whatever uses the file crashes. The restart loop most likely came from the one place that is verified, the system modules that Android unpacks to `/data` at first boot (the kernel restarts the machine when their checksums do not match, and only later boots read them from the card); the restart itself was never caught in a log. The real fix is another card reader. The card and the reader passed a full write and read-back test on the PC, which reads one stream. Logs and the test scripts: `~/aosp/logs/tm1709-car-first-boot-2026-11-15/` |
+| Sleep, closing the lid | Not tested |
+
+Also seen on the notebook, and expected in the VM too because it is the same Settings app: Settings crashes when Display or Safety & emergency is opened, and on the screens that hold LineageOS's "charging sounds" and "battery light" items. LineageOS's Settings expects the LineageParts app, which the AOSP product leaves out.
 
 Steps for the notebook, after the VM steps 1-3 have run once:
 
@@ -51,16 +70,69 @@ scripts/vm-run.sh --card ~/aosp/vm/card-tm1709.img
 lsblk -o NAME,TRAN,SIZE,RM,MODEL                    # find the card's device name, for example sdc
 scripts/card-write.sh ~/aosp/out/target/product/tm1709/disk-vda.img /dev/sdX --check   # checks only
 sudo scripts/card-write.sh ~/aosp/out/target/product/tm1709/disk-vda.img /dev/sdX
+sudo scripts/card-check.py ~/aosp/out/target/product/tm1709/disk-vda.img /dev/sdX   # reads only: is the card still what was written?
+
+# On the running notebook: was this boot read correctly from the card? (ADDRESS from Settings -> About)
+scripts/notebook-check.py ADDRESS                   # --restarts N also restarts it N times and checks each boot
 ```
 
 On the notebook: Secure Boot has to be off (GRUB is not signed), and the card is chosen in the firmware's boot menu. GRUB then starts "Android 17 ... (Mi Laptop, Intel graphics)" after 10 seconds. "(Mi Laptop, software rendering)" is the fallback if the picture is wrong.
+
+### Android Automotive, for the VM and for the notebook
+
+The same two targets with AOSP's car product in place of the PC one: CarService and the `android.car` APIs, the car launcher, system UI, Settings and apps, and a simulated vehicle (AOSP's reference Vehicle HAL: speed, gear, fuel level and so on are made-up values, nothing is connected to a real car). Android starts as the user "Driver" (user 10); user 0 is a system user without a screen, as on every Android Automotive device.
+
+Each is a device of its own, so its build output and VM disks sit next to the PC build's and nothing is overwritten:
+
+| Target | `AOSP_DEVICE` | Product | Image | VM disks |
+|---|---|---|---|---|
+| VM | `virtio_x86_64_car` | `aosp_virtio_x86_64_car` | `~/aosp/out/target/product/virtio_x86_64_car/disk-vda.img` (13 GiB) | `~/aosp/vm-car` |
+| Notebook | `tm1709_car` | `aosp_tm1709_car` | `~/aosp/out/target/product/tm1709_car/disk-vda.img` (5 GiB) | on the card |
+
+| Piece | State (2026-11-15) |
+|---|---|
+| VM image | Built: 47 minutes after the PC builds (29,165 steps), later rebuilds 10 minutes |
+| VM boot | Done: the car launcher shows at 1280x800, drawn by the host GPU. Checked over adb: the feature `android.hardware.type.automotive`, `car_service`, `android.car` on the boot classpath, the Vehicle, audio control and radio HALs, and vehicle properties read through CarService (speed 0, gear "park"). The first boot took 7 to 11 minutes while a build was running at the same time |
+| Notebook image | Built: 12 minutes after the VM image (the compiled code is shared). Rebuilt on 2026-11-15 with the boot log service and the card reader setting (5 minutes); the PC image `tm1709/disk-vda.img` has not been rebuilt and has neither yet |
+| Notebook image in the VM (`--card`) | Done: boots in 2-3.5 minutes from an emulated card reader with the same checks passing; `/data` is the card's own partition (23 GB). A restart works (41 s), and the boot logs of both boots can be read back with `card-check.py`, also after a power cut |
+| Notebook image on the notebook | First boot done on 2026-11-15 (6 minutes): the car launcher is on screen for the user "Driver", drawn by the Intel GPU, with `android.hardware.type.automotive`, `car_service` and the vehicle properties present. Three later boots completed, one of them without Wi-Fi because of a damaged read from the card; see the notebook's hardware table above |
+
+```bash
+# VM
+AOSP_DEVICE=virtio_x86_64_car BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
+AOSP_DEVICE=virtio_x86_64_car scripts/vm-create.sh
+AOSP_DEVICE=virtio_x86_64_car scripts/vm-run.sh        # only one VM at a time: both use port 5555
+adb connect localhost:5555
+
+# Notebook
+AOSP_DEVICE=tm1709_car BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
+scripts/card-write.sh ~/aosp/out/target/product/tm1709_car/disk-vda.img /dev/sdX --check
+sudo scripts/card-write.sh ~/aosp/out/target/product/tm1709_car/disk-vda.img /dev/sdX   # ERASES the card
+```
+
+There is no kernel stage for these devices: they use the kernel built for `virtio_x86_64` and `tm1709`.
+
+To see that the car APIs are there:
+
+```bash
+adb shell pm list features | grep automotive          # feature:android.hardware.type.automotive
+adb shell service check car_service                   # Service car_service: found
+adb shell cmd car_service get-property-value 0x11400400   # gear, from the simulated vehicle
+```
+
+Known problems of the Automotive builds:
+
+- **Settings → Sound crashes.** The car Settings app asks CarService for the audio output of the "audio zone", which CarService only answers with car-style audio routing switched on. These builds use Android's ordinary routing to the sound card. CarService does accept a car audio configuration that routes to a built-in speaker, which would be the fix; that has not been tried.
+- **The notebook's hardware state is the same as in the PC build** (table above): battery level, screen brightness and the webcam do not work yet.
+- **Radio shows made-up stations** (AOSP's reference radio HAL), and Maps is an empty placeholder: AOSP has no maps app.
+- Userdebug builds include AOSP's car test apps (KitchenSink and others).
 
 ## Requirements
 
 - x86_64 Linux host with KVM (`/dev/kvm`), a CPU with SSE 4.2
 - Docker (your user in the `docker` group), QEMU, OVMF (`edk2-ovmf`), `adb`
 - 64 GB RAM. That is not enough for the default build parallelism on a 24-thread CPU; build with `BUILD_JOBS=8`
-- Disk: roughly 150-200 GB for the source; the build output is 133 GB after the VM build and 177 GB with the notebook build added
+- Disk: roughly 150-200 GB for the source; the build output is 133 GB after the VM build, 177 GB with the notebook build added, and about 30 GB more with the two Android Automotive builds
 
 Nothing needs `sudo` if those are in place.
 
@@ -144,6 +216,7 @@ Other switches, set on the host before `container.sh`:
 | `BUILD_JOBS=8` | Limit build parallelism. Needed on this machine: at the default (26 jobs on 24 threads) the build used all 64 GB of RAM. With 8 jobs 25-29 GB stayed free |
 | `SYNC_JOBS=4` | Sync parallelism (default 8) |
 | `AOSP_DEVICE=tm1709` | Build for the notebook instead of the VM (kernel stage and Android build) |
+| `AOSP_DEVICE=virtio_x86_64_car`, `AOSP_DEVICE=tm1709_car` | Android Automotive for the VM or the notebook (Android build, `vm-create.sh`, `vm-run.sh`, `qmp.py`; no kernel stage) |
 | `TARGET_NO_KERNEL_OVERRIDE=true` | Skip LineageOS's kernel makefile, if it stops with `NO KERNEL` |
 
 ## Using the VM
@@ -205,8 +278,14 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | `scripts/qmp.py` | Screenshots, key presses, power control |
 | `device/local/products/` | This project's AOSP product for the VM and the settings shared by its AOSP products; copied into the source tree by the build scripts |
 | `scripts/card-write.sh` | Notebook: writes the disk image to an SD card (or a test file) and adds the `userdata` partition |
+| `scripts/card-check.py` | Notebook: compares a card (or a test file) with the image it was written from, partition by partition, copies the small partitions Android writes to, and extracts the boot logs. Reads only |
+| `scripts/notebook-check.py` | Notebook: checks the running Android over adb: card reader setting, kernel log, crashes, and every system file and every file inside the mounted modules against the build output. Can restart the notebook N times and check each boot |
+| `device/xiaomi/tm1709/configs/bootlog/` | Notebook: service that keeps the kernel log and logcat of the last three boots in `/cache/bootlog` |
 | `scripts/notebook-firmware.sh` | Notebook: copies the Bluetooth and graphics firmware from this PC into the device configuration |
 | `device/xiaomi/tm1709/` | Notebook: device configuration, layered on LineageOS's `virtio_x86_64` device; copied into the source tree by the build scripts |
+| `device/local/products/aosp_car.mk` | Android Automotive: what both car products inherit in place of AOSP's PC/tablet base, with the reasons for each setting |
+| `device/local/products/rro/` | Android Automotive: this project's CarService settings (no demo "user notice" at first start) |
+| `device/local/virtio_x86_64_car/`, `device/xiaomi/tm1709_car/` | Android Automotive: the two car devices, each a thin layer over the PC device |
 | `docs/hardware/tm1709/` | Notebook: hardware inventory and the script that collected it |
 | `docs/lineageos-x86_64-qemu.md` | The procedure that worked, in detail: commands under each script, problems and their causes, measured times and sizes |
 
