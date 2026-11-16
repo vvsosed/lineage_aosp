@@ -18,6 +18,10 @@ reports:
   - I/O and file system errors in the kernel log
   - processes that crashed since boot (listed only: a crash while every file compares
     equal is a fault of the software, not of the reader)
+  - processes that Android declared "not responding" since boot (listed only: on the
+    notebook that is the slow card, a process that took too long to start or to answer; a
+    car build closes such a process at once, and the map card of the home screen then
+    starts its app again a few seconds later)
   - every file of the system partitions, and every file inside the mounted APEX modules,
     compared with the build output by SHA-256. Files that this boot has already read are
     compared as the system uses them (from memory); the rest are read from the card.
@@ -48,6 +52,8 @@ PARTITIONS = ("system", "system_ext", "product", "vendor")
 KERNEL_ERRORS = re.compile(
     r"I/O error|critical (medium|target) error|EXT4-fs error|erofs: .*(error|corrupt)"
     r"|verity.*(corrupt|mismatch)|reset (high|full|low)-speed USB|USB disconnect")
+# An "application not responding" entry of Android's event log: process name and reason
+NOT_RESPONDING = re.compile(r"am_anr\s*: \[\d+,\d+,([^,]+),\d+,(.*)\]\s*$")
 BOOT_TIMEOUT = 600
 # Prints the usbfs node of the USB device that the system disk sits on, and the node's
 # permissions; nothing when that disk is not on USB. The same walk through sysfs as in
@@ -129,7 +135,11 @@ def manifests(device, say):
     if not os.path.isfile(prop):
         sys.exit(f"ERROR: no build output for {device} at {product_out}")
     built = re.search(r"^ro\.build\.date\.utc=(\d+)", open(prop).read(), re.M).group(1)
-    cache = os.path.join(WORK, "logs", "notebook-check", f"{device}-{built}")
+    # The build date alone does not name a build: an incremental rebuild keeps it and still
+    # replaces files. The time of the newest file does change.
+    newest = max(int(os.path.getmtime(path)) for part in PARTITIONS
+                 for path in files_under(os.path.join(product_out, part)))
+    cache = os.path.join(WORK, "logs", "notebook-check", f"{device}-{built}-{newest}")
     image_list = os.path.join(cache, "image-files.sha256")
     apex_list = os.path.join(cache, "apex-files.sha256")
     if not (os.path.isfile(image_list) and os.path.isfile(apex_list)):
@@ -230,6 +240,22 @@ def check_boot(nb, outdir, say):
         crashed[name[0] or name[1]] = crashed.get(name[0] or name[1], 0) + 1
     say("crashes since boot (not counted): "
         + (", ".join(f"{n} ({c})" for n, c in crashed.items()) or "none"))
+
+    anr = [line for line in nb.sh("logcat -b events -d", timeout=120).splitlines()
+           if NOT_RESPONDING.search(line)]
+    slow = {}
+    for line in anr:
+        name, reason = NOT_RESPONDING.search(line).groups()
+        kind = ("too slow to start" if "failed to complete startup" in reason
+                else "no answer to input" if "Input dispatching" in reason
+                else "other")
+        slow[(name, kind)] = slow.get((name, kind), 0) + 1
+    if anr:
+        with open(os.path.join(outdir, tag + ".not-responding.txt"), "w") as f:
+            f.write("\n".join(anr) + "\n")
+    say("not responding since boot (not counted): "
+        + (", ".join(f"{n} ({k}{', ' + str(c) + ' times' if c > 1 else ''})"
+                     for (n, k), c in slow.items()) or "none"))
 
     for what, listing in (("system partitions", image_list), ("APEX modules", apex_list)):
         remote = "/data/local/tmp/check-" + os.path.basename(listing)

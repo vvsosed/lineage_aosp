@@ -1,0 +1,52 @@
+Shared storage: be ready for the mount of a headless system user's volume
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+On an Android Automotive build the system user (0) is "headless" and the person at the
+screen is user 10. Every boot of such a build unmounted shared storage once, about ten
+seconds after start-up, and vold killed every process that had a file open there. The map
+card of the home screen starts its app at boot, so a maps app that keeps a cache on shared
+storage (Google Maps; Organic Maps by default) died at every boot and left the card red.
+
+In the log:
+
+    StorageSessionController: On user unlock 0
+    StorageManagerService: Mounting volume VolumeInfo{emulated;0}:
+    StorageManagerService: Failed to mount volume VolumeInfo{emulated;0}:
+        ... Not ready to bind to the ExternalStorageService for user 0
+    StorageManagerService: Scheduling reset in 10s
+    StorageSessionController: On user unlock 10
+    ...
+    vold: Sending Interrupt to pid 2643 (droid.apps.maps, ...)
+
+AOSP (android17-release) looks up the storage service when user 0 is unlocked. LineageOS
+changed that to "when the first full user is unlocked" (commit 3b74ebcb4ed0, "Fix external
+storage access with system user locked", 2026-09-10), so that a secondary user can be
+unlocked before the system user. A headless system user is not a full user, so here the
+lookup waited for user 10, while the volume of user 0 is mounted right after user 0 is
+unlocked: that mount found nothing to bind to, and StorageManagerService answers a failed
+mount with a reset of all volumes ten seconds later.
+
+This keeps LineageOS's rule and adds AOSP's for the one case it left out: the system user
+also counts when it has the storage service, which is exactly when StorageManagerService
+mounts its volume (supportsExternalStorage). Android Automotive installs the media provider
+for the system user for this purpose (preinstalled-packages-product-car-base.xml: "Required
+by StorageManagerService to bind to the ExternalStorageService").
+
+--- a/services/core/java/com/android/server/storage/StorageSessionController.java
++++ b/services/core/java/com/android/server/storage/StorageSessionController.java
+@@ -274,7 +274,12 @@
+         Slog.i(TAG, "On user unlock " + userId);
+         if (mExternalStorageServiceComponent == null) {
+             final UserInfo info = mUserManager.getUserInfo(userId);
+-            if (info != null && info.isFull()) {
++            // A headless system user (Android Automotive) is not a full user, but its
++            // volume is mounted as soon as it is unlocked, before any full user is: be
++            // ready for that mount whenever StorageManagerService will attempt it, which
++            // is when the storage service exists for the system user.
++            if (info != null && (info.isFull()
++                    || (userId == UserHandle.USER_SYSTEM && supportsExternalStorage(userId)))) {
+                 initExternalStorageServiceComponent(userId);
+             }
+         }

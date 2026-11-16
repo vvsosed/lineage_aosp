@@ -9,6 +9,11 @@
 #            ~/aosp/apps/organicmaps). It is the "...-web-release.apk" from
 #            https://github.com/organicmaps/organicmaps/releases
 #
+# An image with Google Maps built in (README.md, "Google Maps") has its map already, and so
+# has one where Google Maps was installed by hand. There this script only looks after the
+# card: it restarts Google Maps and the launcher when the app's window has left the card,
+# and names the command that hands the card to Organic Maps instead.
+#
 # AOSP has no maps app, so the map card of the car launcher shows a placeholder. This
 # installs Organic Maps (offline maps from OpenStreetMap) and makes the card show it:
 #
@@ -19,7 +24,7 @@
 #   3. disables AOSP's maps placeholder for the user of the screen: the launcher uses that
 #      setting only when Android knows no maps app
 #   4. checks where the app keeps its maps, and says what to change in the app when that
-#      is shared storage (the reason is at that step below)
+#      is shared storage (the reason, which only older images have, is at that step below)
 #   5. if the image was built before the multi-window fix (see README.md), sets
 #      enable_freeform_support, which takes effect at the next restart of Android
 #   6. checks that the app's window is still inside the card, and restarts the app and the
@@ -50,15 +55,6 @@ launcher=com.android.car.carlauncher
 serial="$1"
 [[ "$serial" == *:* ]] || serial+=":5555"
 
-shopt -s nullglob
-apk="${2:-}"
-if [[ -z "$apk" ]]; then
-    found=("$AOSP_WORK"/apps/organicmaps/OrganicMaps-*.apk)     # sorted, so the last is the newest
-    [[ ${#found[@]} -gt 0 ]] || die "no Organic Maps APK: give its path, or put one in $AOSP_WORK/apps/organicmaps"
-    apk="${found[-1]}"
-fi
-[[ -f "$apk" ]] || die "no such file: $apk"
-
 # Output of a command on the device. Always taken into a variable first and searched
 # afterwards: with pipefail, "adb ... | grep -q" fails when grep stops reading early.
 on_device() { adb -s "$serial" shell "$@" </dev/null | tr -d '\r'; }
@@ -82,6 +78,66 @@ features="$(on_device pm list features)"
 [[ "$features" == *android.hardware.type.automotive* ]] \
     || die "$(on_device getprop ro.product.name) is not an Android Automotive build"
 user="$(on_device am get-current-user)"
+
+# The launcher asks Android for a maps app and uses this script's setting only when the
+# answer is AOSP's placeholder or there is none. On an image with Google Maps built in
+# (device/local/apps/google) the answer is Google Maps: Organic Maps would be installed
+# and never shown.
+answer="$(on_device cmd package resolve-activity --brief --user "$user" -a android.intent.action.MAIN \
+    -c android.intent.category.APP_MAPS -c android.intent.category.DEFAULT 2>/dev/null | tail -n 1 || true)"
+
+# Where the window of a package is: the mode of the task that holds its activity, as
+# "dumpsys activity containers" prints it, or nothing when it has no window. In the card it
+# is a task in "multi-window" mode with the card's bounds. A tap on the app's icon in the
+# list of all apps makes it a full-screen task (the launch takes over the mode of the
+# full-screen list, TaskLaunchParamsModifier: "inherit-from-source=fullscreen"), the
+# launcher at once comes in front of it, and the card is left white. Nothing on the screen
+# undoes that; stopping the app and the launcher does.
+window_mode() {
+    local line mode=""
+    while IFS= read -r line; do
+        if [[ "$line" =~ Task=[0-9]+\ .*\ mode=([A-Za-z-]+) ]]; then
+            mode="${BASH_REMATCH[1]}"
+        elif [[ "$line" == *"ActivityRecord{"*" $1/"* ]]; then
+            echo "$mode"
+            return 0
+        fi
+    done <<<"$(on_device dumpsys activity containers)"
+}
+
+if [[ "$answer" == */* && "$answer" != "$placeholder"/* && "$answer" != "$app"/* ]]; then
+    other="${answer%%/*}"
+    echo "map card:     belongs to $other, the maps app that Android knows"
+    window="$(window_mode "$other")"
+    if [[ -z "$window" ]]; then
+        # Red card: the app died (on an image without the storage patch it does at every
+        # start-up). The launcher starts it again when it starts itself.
+        echo "card:         the app was not running"
+        on_device am force-stop --user "$user" "$launcher"
+        echo "Done: the launcher was restarted, and the card starts the app again."
+    elif [[ "${window,,}" == multi-window ]]; then
+        echo "card:         shows the app; nothing was changed"
+    else
+        echo "card:         the app's window had left the card (its icon was tapped in the list of all apps)"
+        on_device am force-stop --user "$user" "$other"
+        on_device am force-stop --user "$user" "$launcher"
+        echo "Done: the app and the launcher were restarted, and the card shows the app again."
+    fi
+    echo "Use the map in the card, or its icon in the dock; not its icon in the list of all apps."
+    echo "Organic Maps is not set up while that app is there. To give it the card:"
+    echo "  adb -s $serial shell pm disable-user --user $user $other      (back: pm enable --user $user $other)"
+    echo "and run this script again."
+    exit 0
+fi
+
+shopt -s nullglob
+apk="${2:-}"
+if [[ -z "$apk" ]]; then
+    found=("$AOSP_WORK"/apps/organicmaps/OrganicMaps-*.apk)     # sorted, so the last is the newest
+    [[ ${#found[@]} -gt 0 ]] || die "no Organic Maps APK: give its path, or put one in $AOSP_WORK/apps/organicmaps"
+    apk="${found[-1]}"
+fi
+[[ -f "$apk" ]] || die "no such file: $apk"
 
 # Set to 1 by every step that changes something. Only then are the app and the launcher
 # restarted at the end, so that running this again just to see the state is harmless (it
@@ -145,21 +201,30 @@ fi
 overlay_on || die "the overlay $overlay is not in effect (see: adb -s $serial shell cmd overlay dump $overlay)"
 echo "overlay:      on for user $user"
 
-disabled="$(on_device pm list packages -d --user "$user")"
-if ! grep -qx "package:$placeholder" <<<"$disabled"; then
-    on_device pm disable-user --user "$user" "$placeholder" >/dev/null
-    changed=1
+if ! grep -qx "package:$placeholder" <<<"$packages"; then
+    # An image with Google Maps built in has no placeholder (see above for how this
+    # script gets here on such an image: Google Maps was disabled).
+    echo "placeholder:  not in this image"
+else
+    disabled="$(on_device pm list packages -d --user "$user")"
+    if ! grep -qx "package:$placeholder" <<<"$disabled"; then
+        on_device pm disable-user --user "$user" "$placeholder" >/dev/null
+        changed=1
+    fi
+    echo "placeholder:  disabled for user $user"
 fi
-echo "placeholder:  disabled for user $user"
 
 # Where the app keeps its maps. By default that is shared storage (/storage/emulated/N),
-# and on these builds Android unmounts shared storage once, about ten seconds after every
-# start-up, killing whatever has files open there (README.md, known problems). The card
-# starts the app at boot, so the app would be killed at every boot and the card left red.
-# The app's own folder is not affected, and the app can move its maps there, but only the
-# app: it chooses shared storage at its first start whatever its settings file says
-# (writing StoragePath there beforehand was tried on 2026-11-15 and overwritten). So this
-# only reads the setting (as root, which a userdebug build has) and says what to do.
+# and an image built before 2026-11-16 (without patches/frameworks/base/0001-...) unmounts
+# shared storage once, about ten seconds after every start-up, killing whatever has files
+# open there (README.md, known problems). The card starts the app at boot, so the app is
+# killed at every boot of such an image and the card left red. The app's own folder is not
+# affected, and the app can move its maps there, but only the app: it chooses shared
+# storage at its first start whatever its settings file says (writing StoragePath there
+# beforehand was tried on 2026-11-15 and overwritten). So this only reads the setting (as
+# root, which a userdebug build has) and says what to do. Whether the running image has
+# the patch cannot be read from it; its log shows it: "Scheduling reset in 10s" right after
+# start-up without the patch, no such line with it.
 data="/data/user/$user/$app"
 storage="$(on_device su 0 sed -n 's/^StoragePath=//p' "$data/files/settings.ini" 2>/dev/null || true)"
 manual=0
@@ -182,21 +247,9 @@ if [[ "$features" != *activities_on_secondary_displays* && "$features" != *freef
     echo "image:        built before the multi-window fix; enable_freeform_support is set in its place"
 fi
 
-# Where the app's window is. In the card it is a task in "multi-window" mode with the card's
-# bounds. A tap on the app's icon in the list of all apps makes it a full-screen task (the
-# launch takes over the mode of the full-screen list, TaskLaunchParamsModifier:
-# "inherit-from-source=fullscreen"), the launcher at once comes in front of it, and the
-# card is left white. Nothing on the screen undoes that. Not judged when Android still
-# has to be restarted for multi-window (the window is full-screen then for that reason).
-window=""
-while IFS= read -r line; do
-    if [[ "$line" =~ Task=[0-9]+\ .*\ mode=([A-Za-z-]+) ]]; then
-        mode="${BASH_REMATCH[1]}"
-    elif [[ "$line" == *"ActivityRecord{"*" $app/"* ]]; then
-        window="${mode:-}"
-        break
-    fi
-done <<<"$(on_device dumpsys activity containers)"
+# Where the app's window is (window_mode above). Not judged when Android still has to be
+# restarted for multi-window (the window is full-screen then for that reason).
+window="$(window_mode "$app")"
 if [[ $changed -eq 1 || $restart -eq 1 ]]; then
     :
 elif [[ -z "$window" ]]; then
@@ -217,7 +270,8 @@ fi
 if [[ $manual -eq 1 ]]; then
     echo "One step is left, in the app itself, after it has downloaded its world map:"
     echo "  menu (three lines) -> Settings -> Save maps to -> Internal private storage -> OK"
-    echo "Until then Android kills the app ten seconds after every start-up and the card turns red."
+    echo "Needed only for an image built before 2026-11-16: there Android kills the app ten seconds"
+    echo "after every start-up, and the card turns red, while its maps are on shared storage."
 fi
 if [[ $restart -eq 1 ]]; then
     echo "Restart Android once (adb -s $serial reboot): until then the map card stays blank."

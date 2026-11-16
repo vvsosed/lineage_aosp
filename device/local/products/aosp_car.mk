@@ -53,6 +53,28 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     CarLauncherMapOverlayLocal
 
+# Google Maps, with microG in place of Google Play services, as preinstalled apps: only when
+# their modules are in the source tree, which they are when the build found the three APK
+# files under ~/aosp/apps (install_project_apps in scripts/env.sh; the modules and what they
+# install are in device/local/apps/google/Android.bp). Google Maps then is the app in the
+# map card from the first start, and AOSP's placeholder is not in the image. Without the
+# files nothing changes: placeholder in the image, Organic Maps through scripts/car-map.sh.
+ifneq ($(wildcard device/local/apps/google/Android.bp),)
+PRODUCT_PACKAGES += \
+    MicrogServicesPrebuilt \
+    MicrogCompanionPrebuilt \
+    GoogleMapsPrebuilt
+
+# microG's native libraries, unpacked from its APK by install_project_apps: Android does not
+# unpack them for an app that is part of the image and looks for them next to the APK
+# (Android.bp there has the details). The build accepts native binaries in this list only
+# because the car boards set BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES
+# (BoardConfigLocalApps.mk in this directory).
+PRODUCT_COPY_FILES += \
+    $(foreach f,$(wildcard device/local/apps/google/microg-lib/x86_64/*.so),\
+        $(f):$(TARGET_COPY_OUT_PRODUCT)/app/MicrogServicesPrebuilt/lib/x86_64/$(notdir $(f)))
+endif
+
 # Broadcast radio HAL, AOSP's reference implementation (made-up stations). Without a radio
 # HAL the Radio app, which the car product always includes, crashes when it starts.
 PRODUCT_PACKAGES += \

@@ -17,6 +17,8 @@ targets=("$@")
 [[ ${#targets[@]} -gt 0 ]] || targets=(diskimage-vda)
 
 install_project_device
+install_project_apps
+apply_project_patches
 
 if [[ "$prefix" == "aosp" ]]; then
     # Quick check before anything is changed; the exact directory is checked below.

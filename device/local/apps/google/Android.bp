@@ -1,0 +1,95 @@
+//
+// microG and Google Maps as preinstalled apps of this project's Android Automotive products
+// (device/local/products/aosp_car.mk adds them when this directory is in the source tree).
+//
+// The APK files are not part of this project. install_project_apps (scripts/env.sh) copies
+// this directory into the source tree only when it finds all three of them under
+// ~/aosp/apps, puts them next to this file under the fixed names used below, and unpacks
+// microG's native libraries into microg-lib/. Without the files the directory is removed
+// from the tree again and the products are built without these apps. README.md, "Google
+// Maps", says where the files come from.
+//
+// All three are installed exactly as downloaded ("preprocessed": the build neither signs
+// nor repacks them). Their signatures are the point: the framework lets microG stand in for
+// Google Play services only when the package carries microG's own signature
+// (com.android.internal.content.MicrogUtils), and Google Maps must stay Google's.
+//
+// None is compiled during the build (dex_preopt): that would need each app's list of
+// shared libraries spelled out here, and has not been tried.
+//
+
+// microG Services, package com.google.android.gms: the replacement for Google Play services.
+// An ordinary app in /product/app, not a privileged one: that is what was tried by hand
+// (installed with adb), and a privileged app would need its permission list kept in step
+// with every microG release.
+android_app_import {
+    name: "MicrogServicesPrebuilt",
+    apk: "MicrogServices.apk",
+    preprocessed: true,
+    // The build's check for such files fails with "Contains compressed JNI libraries".
+    // That is true and cannot be changed without breaking the signature. The libraries
+    // are compressed inside the APK (extractNativeLibs is true), and Android unpacks such
+    // libraries only for an app that the user installs: for an app in the image it
+    // expects them in lib/<instruction set>/ next to the APK
+    // (PackageAbiHelperImpl.shouldExtractLibs). So they are installed unpacked, to
+    // /product/app/MicrogServicesPrebuilt/lib/x86_64: by PRODUCT_COPY_FILES in
+    // aosp_car.mk, because no module type that may be used in an Android.bp installs
+    // files there (prebuilt_any does, and Soong reserves it for its own use).
+    skip_preprocessed_apk_checks: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    required: [
+        "local-google-apps-default-permissions.xml",
+        "local-google-apps-sysconfig.xml",
+    ],
+}
+
+// microG Companion, package com.android.vending: stands in for the Play Store where an app
+// asks for it (licence checks, in-app billing answers "not available").
+android_app_import {
+    name: "MicrogCompanionPrebuilt",
+    apk: "MicrogCompanion.apk",
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+// Google Maps, the ordinary phone and tablet app. It answers the car launcher's question
+// for a maps app (MAIN + APP_MAPS + DEFAULT) and so becomes the app in the map card of the
+// home screen. AOSP's placeholder for that card is left out of the image in its favour.
+android_app_import {
+    name: "GoogleMapsPrebuilt",
+    apk: "GoogleMaps.apk",
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    overrides: ["CarMapsPlaceholder"],
+    required: [
+        "MicrogServicesPrebuilt",
+        "MicrogCompanionPrebuilt",
+    ],
+}
+
+// Runtime permissions that these apps hold from the first start, for every user
+// (DefaultPermissionGrantPolicy reads etc/default-permissions of each partition).
+prebuilt_etc {
+    name: "local-google-apps-default-permissions.xml",
+    src: "default-permissions.xml",
+    filename: "local-google-apps.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "local-google-apps-sysconfig.xml",
+    src: "sysconfig.xml",
+    filename: "local-google-apps.xml",
+    sub_dir: "sysconfig",
+    product_specific: true,
+}

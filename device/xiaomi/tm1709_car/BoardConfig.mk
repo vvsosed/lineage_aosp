@@ -5,3 +5,4 @@
 #
 
 include device/xiaomi/tm1709/BoardConfig.mk
+include device/local/products/BoardConfigLocalApps.mk

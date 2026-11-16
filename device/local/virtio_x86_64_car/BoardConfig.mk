@@ -5,3 +5,4 @@
 #
 
 include device/virt/virtio_x86_64/BoardConfig.mk
+include device/local/products/BoardConfigLocalApps.mk

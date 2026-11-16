@@ -19,8 +19,10 @@ ccache -o compression=true
 mkdir -p "$AOSP_SRC"
 cd "$AOSP_SRC"
 
-# build-aosp.sh hides the kernel source's Makefile; undo that so the tree is clean for repo.
+# build-aosp.sh hides the kernel source's Makefile and applies this project's patches; undo
+# both so the tree is clean for repo.
 kernel_source_show
+revert_project_patches
 
 if [[ ! -d .repo/manifests ]]; then
     # --depth=1: no git history, which cuts the download substantially.

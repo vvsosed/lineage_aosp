@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    microG Services may run while the system saves power (installed as
+    /product/etc/sysconfig/local-google-apps.xml). Apps reach it at any time, as they would
+    Google Play services; by hand this was "dumpsys deviceidle whitelist +com.google.android.gms".
+-->
+<config>
+    <allow-in-power-save package="com.google.android.gms" />
+</config>

@@ -30,6 +30,22 @@ TARGET_PREBUILT_KERNEL_USE := 6.18-tm1709
 # below; this stays as the second line of defence.
 PRODUCT_COMPRESSED_APEX := false
 
+# Six times Android's time limits (process start, answer to input, broadcasts, services,
+# the system server's watchdog). The system runs from a card in a USB reader that delivers
+# about 8 MB/s, and much less to one process while the others start. A process has 15 s to
+# finish starting; a car build doubles that (ro.hw_timeout_multiplier=2 in AOSP's
+# car_generic_system.mk) and, having no "wait or close" dialog, kills whatever misses a
+# limit. In the first two boots of the car image of 2026-11-16 that hit Google Maps (the
+# map card of the home screen stayed red), microG and the media provider; the day before,
+# SystemUI and the phone app. In the VM, with the card file limited to 2 MB/s and an empty
+# page cache, Google Maps shows its first screen 80 s after its start: with the factor 2
+# it is killed 37 s in and has to be started again, with 6 it is not killed. The price: an
+# app that really hangs is closed after 30 s instead of 10.
+# The car build's own value has to give way for this, which needs
+# patches/packages/services/Car/0001-hw-timeout-multiplier-can-be-overridden.patch: two
+# different values for one property stop the build.
+PRODUCT_PRODUCT_PROPERTIES += ro.hw_timeout_multiplier=6
+
 $(call inherit-product, device/virt/virtio_x86_64/device.mk)
 
 TM1709_PATH := device/xiaomi/tm1709

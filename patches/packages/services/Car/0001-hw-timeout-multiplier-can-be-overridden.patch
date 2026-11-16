@@ -1,0 +1,27 @@
+Car product: let a device set its own time-limit multiplier
+
+Applies to packages/services/Car of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+AOSP's car product sets ro.hw_timeout_multiplier=2 as a product property. The build stops
+when a device sets another value for the same property in the same partition ("error:
+found duplicate sysprop assignments"), and no other partition can override it: the product
+partition's properties are loaded last. With "?=" the value becomes a default: it stays 2
+for every device that sets nothing (the VM's car product), and a device's own assignment
+replaces it (build/make/tools/post_process_props.py, override_optional_props).
+
+Used by device/xiaomi/tm1709/device.mk in this project, which sets 6 for the notebook: its
+system runs from a slow card reader, and Android kills processes there for missing the
+start-up limit.
+
+--- a/car_product/build/car_generic_system.mk
++++ b/car_product/build/car_generic_system.mk
+@@ -44,7 +44,7 @@
+ # Increase the hardware timeout multiplier for automotive devices.
+ # This property serves as a reference value for CTS tests to scale their
+ # timeouts, accounting for the slower performance of car hardware.
+-PRODUCT_PRODUCT_PROPERTIES += ro.hw_timeout_multiplier=2
++PRODUCT_PRODUCT_PROPERTIES += ro.hw_timeout_multiplier?=2
+ 
+ # Default boot animation for AAOS
+ PRODUCT_COPY_FILES += \

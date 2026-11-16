@@ -109,3 +109,136 @@ install_project_device() {
         rsync -a --delete "$d"/ "$AOSP_SRC/$rel"/
     done
 }
+
+# Apps that go into the Android Automotive images but belong neither to this project nor to
+# the source tree: microG and Google Maps. Their module definitions are in this project
+# (device/local/apps/google), the APK files are whatever the user downloaded to
+# $AOSP_WORK/apps (a directory that the container sees, because it mounts $AOSP_WORK):
+#
+#   apps/microg/com.google.android.gms-<number>.apk        microG Services
+#   apps/microg/com.android.vending-<number>.apk           microG Companion
+#   apps/googlemaps/com.google.android.apps.maps_*.apk     Google Maps, a build with x86_64
+#
+# With all three there, the directory is installed into the source tree together with the
+# files (under the fixed names that its Android.bp uses; the newest of each, by version
+# sort) and with microG's native libraries unpacked. With one missing it is removed from the
+# tree, and aosp_car.mk, which tests for it, builds the products without these apps.
+install_project_apps() {
+    local project src dst apps gms vending maps
+    project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    src="$project/device/local/apps/google"
+    dst="$AOSP_SRC/device/local/apps/google"
+    apps="$AOSP_WORK/apps"
+
+    # microG publishes a second build of each file for Huawei devices ("-hw"); not that one.
+    # "|| true": find fails when the directory is missing, and the callers stop on errors.
+    gms="$(find "$apps/microg" -maxdepth 1 -name 'com.google.android.gms-*.apk' ! -name '*-hw.apk' 2>/dev/null | sort -V | tail -n 1 || true)"
+    vending="$(find "$apps/microg" -maxdepth 1 -name 'com.android.vending-*.apk' ! -name '*-hw.apk' 2>/dev/null | sort -V | tail -n 1 || true)"
+    maps="$(find "$apps/googlemaps" -maxdepth 1 -name 'com.google.android.apps.maps_*.apk' 2>/dev/null | sort -V | tail -n 1 || true)"
+
+    if [[ -z "$gms" || -z "$vending" || -z "$maps" ]]; then
+        echo "=== microG and Google Maps: not all three APK files are in $apps; building without them ==="
+        rm -rf "$dst"
+        return 0
+    fi
+
+    echo "=== installing microG and Google Maps into the source tree ==="
+    echo "    ${gms##*/}"
+    echo "    ${vending##*/}"
+    echo "    ${maps##*/}"
+    mkdir -p "$dst"
+    rsync -a --delete --exclude='/*.apk' --exclude='/microg-lib/' "$src"/ "$dst"/
+    # rsync keeps the files' times and copies only what differs, so an unchanged APK costs
+    # nothing here and nothing in the build.
+    rsync -a "$gms" "$dst/MicrogServices.apk"
+    rsync -a "$vending" "$dst/MicrogCompanion.apk"
+    rsync -a "$maps" "$dst/GoogleMaps.apk"
+
+    # microG's native libraries (see Android.bp), unpacked again when its APK changed.
+    if [[ ! -f "$dst/microg-lib/.unpacked" || "$dst/MicrogServices.apk" -nt "$dst/microg-lib/.unpacked" \
+          || "$(cat "$dst/microg-lib/.unpacked")" != "${gms##*/}" ]]; then
+        rm -rf "$dst/microg-lib"
+        mkdir -p "$dst/microg-lib/x86_64"
+        unzip -q -o -j "$dst/MicrogServices.apk" 'lib/x86_64/*.so' -d "$dst/microg-lib/x86_64"
+        # unzip gives the files the times stored in the APK; make them new for the build.
+        find "$dst/microg-lib/x86_64" -type f -exec touch {} +
+        echo "${gms##*/}" > "$dst/microg-lib/.unpacked"
+        echo "    native libraries of microG: $(find "$dst/microg-lib/x86_64" -name '*.so' | wc -l) unpacked"
+    fi
+}
+
+# Changes of this project to the source tree itself: patches/<path of the repository in
+# the tree>/<name>.patch, each with its reason written at its top. build-aosp.sh applies
+# them, sync.sh takes them out again so that repo finds the tree as it left it. Both can be
+# run any number of times.
+#
+# A copy of every patch that is in the tree is kept in $AOSP_SRC/.project-patches. That
+# is what makes changes to a patch safe: a patch file that was edited or removed here is
+# first taken out of the tree in the version that went in, then the current one goes in.
+_patch_store() { echo "$AOSP_SRC/.project-patches"; }
+
+_patches_take_out() {      # $1 = "all", or "stale": only those changed or removed in the project
+    local project store s rel repo
+    project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    store="$(_patch_store)"
+    [[ -d "$store" ]] || return 0
+    while IFS= read -r s; do
+        [[ -n "$s" ]] || continue
+        rel="${s#"$store"/}"
+        repo="$AOSP_SRC/${rel%/*}"
+        if [[ "$1" == stale ]] && cmp -s "$s" "$project/patches/$rel"; then
+            continue
+        fi
+        if git -C "$repo" apply --reverse --check "$s" 2>/dev/null; then
+            git -C "$repo" apply --reverse "$s"
+            echo "=== patch taken out of the source tree: $rel ==="
+        else
+            echo "=== patch $rel was recorded as applied but is not in the source tree any more ==="
+        fi
+        rm -f "$s"
+    done < <(find "$store" -name '*.patch' | sort -r)
+}
+
+apply_project_patches() {
+    local project store p rel repo
+    project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    store="$(_patch_store)"
+    _patches_take_out stale
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        rel="${p#"$project"/patches/}"
+        repo="$AOSP_SRC/${rel%/*}"
+        if [[ -f "$store/$rel" ]]; then
+            echo "=== patch already in the source tree: $rel ==="
+            continue
+        fi
+        if git -C "$repo" apply --check "$p" 2>/dev/null; then
+            git -C "$repo" apply "$p"
+            echo "=== patch applied to the source tree: $rel ==="
+        elif git -C "$repo" apply --reverse --check "$p" 2>/dev/null; then
+            # In the tree without a record: applied by a version of this script that kept none.
+            echo "=== patch already in the source tree: $rel ==="
+        else
+            die "patches/$rel does not apply to ${rel%/*} (the source changed?): git -C $repo apply --check $p"
+        fi
+        mkdir -p "$store/${rel%/*}"
+        cp "$p" "$store/$rel"
+    done < <(find "$project/patches" -name '*.patch' 2>/dev/null | sort)
+}
+
+revert_project_patches() {
+    local project p rel repo
+    project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    _patches_take_out all
+    # And any that is in the tree without a record (the record was lost, or the patch was
+    # put in by hand).
+    while IFS= read -r p; do
+        [[ -n "$p" ]] || continue
+        rel="${p#"$project"/patches/}"
+        repo="$AOSP_SRC/${rel%/*}"
+        if git -C "$repo" apply --reverse --check "$p" 2>/dev/null; then
+            git -C "$repo" apply --reverse "$p"
+            echo "=== patch taken out of the source tree: $rel ==="
+        fi
+    done < <(find "$project/patches" -name '*.patch' 2>/dev/null | sort -r)
+}

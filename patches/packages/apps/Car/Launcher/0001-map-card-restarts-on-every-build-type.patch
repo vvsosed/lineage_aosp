@@ -1,0 +1,197 @@
+Car launcher: start the map again when it died, on every build type
+
+Applies to packages/apps/Car/Launcher of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The home screen shows the maps app in a card. When that app dies, AOSP's launcher has it
+started again only on a "user" build; on userdebug and eng builds it paints the card red
+and leaves it so, as a sign for developers (CarLauncherViewModel, sAutoRestartOnCrash =
+Build.IS_USER). This project builds userdebug images that are meant to be used.
+
+On the notebook the app does die, at start-up: the system runs from a card in a slow USB
+reader (about 8 MB/s), a car build gives a process 30 s to finish starting (15 s x
+ro.hw_timeout_multiplier, which is 2) and kills it without asking when it does not, and
+Google Maps did not make it in the first two boots of the image of 2026-11-16 ("ANR in
+com.google.android.apps.maps ... failed to complete startup", 69-76% iowait, the main
+thread in state D with 70 ms of CPU time). The card was red until any app was opened and
+closed. Reproduced in the VM with the card file limited to 2 MB/s and the page cache
+dropped.
+
+With this patch the launcher starts the map again itself on the build types where AOSP
+does not, 2 s after its task disappeared and with a delay that doubles for each further
+death, up to 30 s, until the map has lived for two minutes.
+
+Why not through the switch that AOSP uses on user builds (setShouldAutoRestartOnTaskRemoval,
+the restart is then done by the car library): both were tried first.
+
+- The library restarts only while it has been told that the launcher is in front, and
+  this launcher tells it at the first press of Home and not before (the comment in
+  onResume says why). After every start of the launcher, a start-up of Android included,
+  a map that died stayed away: white card instead of red.
+- A restart issued in the callback itself, as the library does and as the second version
+  of this patch did for the case above, started the map 353 times in 20 s after such a
+  kill in the VM. Each new task was removed again within 15-50 ms (kill reason "remove
+  task", the shell's transition for a task that failed to open), which called for the
+  next start. What exactly makes the shell take the launch for failed was not found; the
+  log had dropped those lines. A plain "kill -9" of the map does not show it.
+
+A map that died while another app was in front is started when the launcher returns.
+AOSP's behaviour, for looking into a map that keeps dying:
+
+    adb shell setprop debug.carlauncher.map_stays_dead 1
+    adb shell am force-stop --user 10 com.android.car.carlauncher
+
+--- a/app/src/com/android/car/carlauncher/CarLauncherViewModel.java
++++ b/app/src/com/android/car/carlauncher/CarLauncherViewModel.java
+@@ -38,6 +38,10 @@
+ import android.content.Intent;
+ import android.graphics.Color;
+ import android.os.Build;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++import android.os.SystemProperties;
+ import android.util.Log;
+ 
+ import androidx.core.util.Consumer;
+@@ -57,6 +61,17 @@
+     private static final String TAG = CarLauncher.TAG;
+     private static final boolean DEBUG = CarLauncher.DEBUG;
+     private static final boolean sAutoRestartOnCrash = Build.IS_USER;
++    // On the other build types AOSP leaves a map that died dead and paints its card red, as
++    // a sign for developers. Here the launcher starts it again itself (onMapGone below).
++    // "setprop debug.carlauncher.map_stays_dead 1" and a restart of this app bring AOSP's
++    // behaviour back.
++    private static final boolean sRestartMapOurselves = !sAutoRestartOnCrash
++            && !SystemProperties.getBoolean("debug.carlauncher.map_stays_dead", false);
++    // Delay of the first new start, doubled for each further one up to the maximum, and
++    // back to the first value when the map has not died for the "calm" time.
++    private static final long MAP_RESTART_DELAY_MS = 2_000;
++    private static final long MAP_RESTART_DELAY_MAX_MS = 30_000;
++    private static final long MAP_RESTART_CALM_MS = 120_000;
+ 
+     private final CarActivityManager mCarActivityManager;
+     private final Car mCar;
+@@ -66,6 +81,50 @@
+     // Do not make this final because the maps intent can be changed based on the state of TOS.
+     private Intent mMapsIntent;
+     private CarTaskViewControllerHostLifecycle mHostLifecycle;
++
++    // State of the launcher's own restart of the map; main thread only.
++    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
++    private boolean mResumed;
++    private boolean mStartMapWhenResumed;
++    private long mMapRestartDelayMs = MAP_RESTART_DELAY_MS;
++    private long mMapGoneAtMs;
++
++    private final Runnable mStartMapAgain = this::startMapAgain;
++
++    private void startMapAgain() {
++        RemoteCarTaskView view = mRemoteCarTaskView == null ? null : mRemoteCarTaskView.getValue();
++        if (!(view instanceof ControlledRemoteCarTaskView) || view.getTaskInfo() != null) {
++            return;
++        }
++        if (!mResumed) {
++            // Not in front: an embedded task must not be started now. A press of Home makes
++            // the car library start it (showEmbeddedTask); a return without one ends in
++            // onResume.
++            mStartMapWhenResumed = true;
++            return;
++        }
++        Log.i(TAG, "MapsTaskView: starting the map again");
++        ((ControlledRemoteCarTaskView) view).startActivity();
++    }
++
++    /**
++     * The map's task is gone (the app died or was removed): start it again, but not at once
++     * and not at a fixed pace. A start issued from the callback itself, while the shell is
++     * still removing the old task, can be removed as a failed launch, which ends here again:
++     * 353 starts in 20 s were seen that way after Android had killed a map that was too
++     * slow to start.
++     */
++    private void onMapGone() {
++        long now = SystemClock.uptimeMillis();
++        if (now - mMapGoneAtMs > MAP_RESTART_CALM_MS) {
++            mMapRestartDelayMs = MAP_RESTART_DELAY_MS;
++        }
++        mMapGoneAtMs = now;
++        Log.i(TAG, "MapsTaskView: the map is gone, next start in " + mMapRestartDelayMs + " ms");
++        mMainHandler.removeCallbacks(mStartMapAgain);
++        mMainHandler.postDelayed(mStartMapAgain, mMapRestartDelayMs);
++        mMapRestartDelayMs = Math.min(mMapRestartDelayMs * 2, MAP_RESTART_DELAY_MAX_MS);
++    }
+     private MutableLiveData<RemoteCarTaskView> mRemoteCarTaskView;
+ 
+     public CarLauncherViewModel(@UiContext Context context, Intent mapsIntent) {
+@@ -91,7 +150,8 @@
+         mRemoteCarTaskView = new MutableLiveData<>(/* value= */ null);
+         mHostLifecycle = new CarTaskViewControllerHostLifecycle();
+         ControlledRemoteCarTaskViewCallback controlledRemoteCarTaskViewCallback =
+-                new ControlledRemoteCarTaskViewCallbackImpl(mRemoteCarTaskView);
++                new ControlledRemoteCarTaskViewCallbackImpl(mRemoteCarTaskView,
++                        sRestartMapOurselves ? this::onMapGone : null);
+ 
+         CarTaskViewControllerCallback carTaskViewControllerCallback =
+                 new CarTaskViewControllerCallbackImpl(controlledRemoteCarTaskViewCallback);
+@@ -126,6 +186,12 @@
+     @Override
+     public void onResume(@NonNull LifecycleOwner owner) {
+         DefaultLifecycleObserver.super.onResume(owner);
++        mResumed = true;
++        if (mStartMapWhenResumed) {
++            mStartMapWhenResumed = false;
++            mMainHandler.removeCallbacks(mStartMapAgain);
++            mMainHandler.postDelayed(mStartMapAgain, MAP_RESTART_DELAY_MS);
++        }
+         // Do not trigger 'hostAppeared()' in onResume.
+         // If the host Activity was hidden by an Activity, the Activity is moved to the other
+         // display, what the system expects would be the new moved Activity becomes the top one.
+@@ -140,11 +206,13 @@
+     @Override
+     public void onStop(@NonNull LifecycleOwner owner) {
+         DefaultLifecycleObserver.super.onStop(owner);
++        mResumed = false;
+         mHostLifecycle.hostDisappeared();
+     }
+ 
+     @Override
+     protected void onCleared() {
++        mMainHandler.removeCallbacks(mStartMapAgain);
+         if (mRemoteCarTaskView != null) {
+             mRemoteCarTaskView.setValue(null);
+         }
+@@ -162,6 +230,9 @@
+     private final Consumer<Intent> mNewIntentConsumer = new Consumer<Intent>() {
+         @Override
+         public void accept(Intent intent) {
++            // The car library starts a missing map itself now (showEmbeddedTask).
++            mStartMapWhenResumed = false;
++            mMainHandler.removeCallbacks(mStartMapAgain);
+             mHostLifecycle.hostAppeared();
+         }
+     };
+@@ -169,10 +240,12 @@
+     private static final class ControlledRemoteCarTaskViewCallbackImpl implements
+             ControlledRemoteCarTaskViewCallback {
+         private final MutableLiveData<RemoteCarTaskView> mRemoteCarTaskView;
++        private final Runnable mOnMapGone;
+ 
+         private ControlledRemoteCarTaskViewCallbackImpl(
+-                MutableLiveData<RemoteCarTaskView> remoteCarTaskView) {
++                MutableLiveData<RemoteCarTaskView> remoteCarTaskView, Runnable onMapGone) {
+             mRemoteCarTaskView = remoteCarTaskView;
++            mOnMapGone = onMapGone;
+         }
+ 
+         @Override
+@@ -205,7 +278,9 @@
+             if (DEBUG) {
+                 Log.d(TAG, "MapsTaskView: onTaskVanished: taskId=" + taskInfo.taskId);
+             }
+-            if (!sAutoRestartOnCrash) {
++            if (mOnMapGone != null) {
++                mOnMapGone.run();
++            } else if (!sAutoRestartOnCrash) {
+                 // RemoteCarTaskView color is set to red to indicate
+                 // that nothing is wrong with the task view but maps
+                 // in the task view has crashed. More details in
