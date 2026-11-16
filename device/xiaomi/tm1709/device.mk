@@ -15,6 +15,21 @@ AB_OTA_UPDATER := false
 # notebook kernel does not replace the one built for the virtual machine.
 TARGET_PREBUILT_KERNEL_USE := 6.18-tm1709
 
+# The system modules (APEX) stay uncompressed in the system partition. By default 27 of
+# them are compressed; Android unpacks those to /data at first boot (340 MB) and from the
+# second boot on reads them from there, through dm-verity in "restart_on_corruption" mode
+# (apexd mounts every module that it unpacked this way; "dmctl table com.android.wifi").
+# The notebook's USB card reader now and then returns wrong data without an error
+# (README.md), and a single such read in one of those modules restarts the machine at
+# once and without a message. An uncompressed module is mounted from /system as it is,
+# without verity: a wrong read there damages what one process sees and leaves a log.
+# Set after three boots in a row restarted about 65 s in, with nothing in the log, while
+# the card's contents were intact (2026-11-15; that those restarts were verity is the
+# likely explanation, not a proven one). What makes the reader return wrong data at that
+# point of the boot was found the same night and is dealt with by tm1709_readerguard
+# below; this stays as the second line of defence.
+PRODUCT_COMPRESSED_APEX := false
+
 $(call inherit-product, device/virt/virtio_x86_64/device.mk)
 
 TM1709_PATH := device/xiaomi/tm1709
@@ -33,6 +48,14 @@ PRODUCT_PACKAGES += \
 # (configs/bootlog/bootlog.sh; read with scripts/card-check.py)
 PRODUCT_PACKAGES += \
     tm1709_bootlog
+
+# Closes the USB device node of the card reader that the system runs from, before
+# Android's USB service can open it. That service asks every USB device for its name
+# strings when the system server is ready, and this reader returns wrong data for a read
+# that is in progress when such a request arrives: the cause of the bad boots of
+# 2026-11-15 (configs/readerguard/readerguard.sh; README.md, "Reading the card").
+PRODUCT_PACKAGES += \
+    tm1709_readerguard
 
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.

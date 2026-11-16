@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Not static, so it is switched off until someone switches it on ("cmd overlay enable" for
+  the user who owns the screen). scripts/car-map.sh does that, because an overlay that it
+  had to install with adb (on an image built without this one) cannot be a static one, and
+  this way one APK serves both cases. Switched on, it still changes nothing while AOSP's
+  maps placeholder is enabled: see res/values/config.xml.
+
+  The launcher declares no list of what may be overlaid, so no targetName is needed.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="com.android.car.carlauncher.rro.localmap">
+    <application android:hasCode="false"/>
+    <overlay android:priority="10"
+             android:targetPackage="com.android.car.carlauncher"
+             android:isStatic="false" />
+</manifest>

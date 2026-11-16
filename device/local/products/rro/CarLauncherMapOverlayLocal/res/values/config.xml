@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- What the map card of the home screen shows when Android has no maps app.
+
+         The launcher first asks Android for the maps app: an activity for MAIN with the
+         categories APP_MAPS and DEFAULT. Neither Organic Maps nor OsmAnd declares that pair,
+         so the only answer is AOSP's placeholder (com.android.car.mapsplaceholder, "No maps
+         application installed"). An entry of this list is used when it names the package of
+         that answer, or when there is no answer at all. So this entry does nothing until the
+         placeholder is disabled for the user of the screen, which scripts/car-map.sh does
+         after it has installed the app.
+
+         The entry is written exactly as the app's icon starts it (MAIN, LAUNCHER, the
+         component, no package), and that matters. The map lives in the card only; when its
+         icon is tapped elsewhere, Android must see the same intent as the one the card's
+         task was started with. Then it reports "task brought to front" and the launcher
+         answers by showing the home screen. With any other form (android-app://PACKAGE, or
+         without the category) Android starts a second copy of the app's first screen inside
+         the hidden card, and the tap seems to do nothing. Both were tried on 2026-11-15.
+
+         That holds for the icon in the bar at the bottom of the screen. The icon in the
+         list of all apps is a trap whatever is written here: a start from that list makes
+         the card's task a full-screen one, and the card stays white until the app and the
+         launcher are restarted (README.md, known problems; scripts/car-map.sh repairs it).
+
+         The other launcher setting that can name an activity,
+         config_smallCanvasOptimizedMapIntent, is for apps that have a separate small map
+         screen: with it the launcher never comes forward when the icon is tapped.
+
+         app.organicmaps.web is the package of the APK from Organic Maps' GitHub releases
+         (the F-Droid and Play builds are app.organicmaps), and DownloadResourcesActivity
+         is the name its launcher icon starts. -->
+    <string-array name="config_homeCardPreferredMapActivities" translatable="false">
+        <item>intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;component=app.organicmaps.web/app.organicmaps.DownloadResourcesActivity;end</item>
+    </string-array>
+</resources>

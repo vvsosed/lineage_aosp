@@ -12,6 +12,9 @@ next boot. So a boot that completes is not proof of a good boot. For each boot t
 reports:
 
   - the card reader setting (usb-storage.quirks on the kernel command line, max_sectors_kb)
+  - whether the reader's USB device node is closed to Android (tm1709-readerguard): a
+    request that Android's USB service sends to the reader during a read is what makes the
+    read come back wrong
   - I/O and file system errors in the kernel log
   - processes that crashed since boot (listed only: a crash while every file compares
     equal is a fault of the software, not of the reader)
@@ -46,6 +49,20 @@ KERNEL_ERRORS = re.compile(
     r"I/O error|critical (medium|target) error|EXT4-fs error|erofs: .*(error|corrupt)"
     r"|verity.*(corrupt|mismatch)|reset (high|full|low)-speed USB|USB disconnect")
 BOOT_TIMEOUT = 600
+# Prints the usbfs node of the USB device that the system disk sits on, and the node's
+# permissions; nothing when that disk is not on USB. The same walk through sysfs as in
+# device/xiaomi/tm1709/configs/readerguard/readerguard.sh.
+READER_NODE = r"""
+dev=$(readlink -f /dev/block/by-name/super); sys=$(readlink -f /sys/class/block/${dev##*/})
+while [ -n "$sys" ] && [ "$sys" != /sys ]; do
+    if [ -f $sys/busnum ] && [ -f $sys/devnum ]; then
+        node=$(printf /dev/bus/usb/%03d/%03d $(cat $sys/busnum) $(cat $sys/devnum))
+        echo "$node $(stat -c %a $node)"
+        break
+    fi
+    sys=${sys%/*}
+done
+"""
 
 
 def sha256(path):
@@ -184,6 +201,15 @@ def check_boot(nb, outdir, say):
         f"at most {max_kb} KiB per transfer")
     if not quirk:
         problems.append("the card reader setting is not on the kernel command line")
+    reader = nb.sh(READER_NODE).split()
+    if len(reader) == 2:
+        node, mode = reader
+        if mode == "0":
+            say(f"card reader: {node} is closed to Android's USB service")
+        else:
+            say(f"card reader: {node} is OPEN to Android's USB service (mode {mode}); "
+                "this image has no tm1709-readerguard, or it did not run")
+            problems.append("Android can send USB requests to the card reader")
 
     tag = f"boot-{boot}"
     dmesg = nb.sh("dmesg")
@@ -246,7 +272,10 @@ def main():
     say(f"report and logs: {outdir}")
     if not nb.wait_for_boot(60):
         sys.exit(f"ERROR: no booted Android at {nb.serial}")
-    failed = 0
+    # Counted separately: a restart that never comes back ends the run, so the boots that
+    # were not tried must not be counted as clean ones.
+    clean = failed = 0
+    lost = False
     for n in range(restarts + 1):
         if n:
             say()
@@ -258,16 +287,22 @@ def main():
                 say(f"RESULT: the notebook did not come back to the network within "
                     f"{BOOT_TIMEOUT // 60} minutes. Look at its screen; if Android is up "
                     "without Wi-Fi, the boot log on the card will say why (card-check.py).")
-                failed += 1
+                lost = True
                 break
             say(f"back after {time.time() - started:.0f} s")
             time.sleep(30)      # let the start of the user's apps finish
         if check_boot(nb, outdir, say):
             failed += 1
+        else:
+            clean += 1
     if restarts:
         say()
-        say(f"{restarts + 1 - failed} clean boots, {failed} with problems")
-    return 1 if failed else 0
+        summary = f"{clean} clean boots, {failed} with problems"
+        if lost:
+            summary += (f"; restart {n} of {restarts} did not come back, "
+                        f"{restarts - n} not tried")
+        say(summary)
+    return 1 if failed or lost else 0
 
 
 if __name__ == "__main__":

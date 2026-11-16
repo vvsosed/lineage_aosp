@@ -1,0 +1,9 @@
+// Keeps Android's USB service away from the card reader; readerguard.sh explains.
+
+sh_binary {
+    name: "tm1709_readerguard",
+    src: "readerguard.sh",
+    filename: "tm1709-readerguard.sh",
+    init_rc: ["readerguard.rc"],
+    vendor: true,
+}

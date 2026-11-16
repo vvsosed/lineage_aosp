@@ -1,0 +1,17 @@
+# Closes the USB device node of the card reader that the system runs from, so that
+# Android's USB service never sends it a request (tm1709-readerguard.sh explains why).
+# The su domain exists only in userdebug and eng builds; in a user build init refuses to
+# start this service.
+service tm1709-readerguard /system/bin/sh /vendor/bin/tm1709-readerguard.sh
+    class core
+    user root
+    group root
+    seclabel u:r:su:s0
+    disabled
+    oneshot
+
+# The device nodes exist by now (ueventd made them before "on init"), and the system
+# server, which is what would open them, starts much later. exec_start waits for the
+# script to finish.
+on post-fs
+    exec_start tm1709-readerguard

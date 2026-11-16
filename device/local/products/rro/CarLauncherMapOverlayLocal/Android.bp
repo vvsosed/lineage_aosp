@@ -1,0 +1,21 @@
+//
+// Makes the map card of the car launcher's home screen show Organic Maps, for this
+// project's Android Automotive products. See AndroidManifest.xml and res/values/config.xml.
+//
+// Signed with the platform key, like the launcher: that is what lets the same APK be
+// installed with adb on an image that was built without it (an overlay that is not part of
+// the image must carry the signature of the app it changes).
+//
+
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "CarLauncherMapOverlayLocal",
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    sdk_version: "current",
+    product_specific: true,
+    certificate: "platform",
+}

@@ -41,6 +41,18 @@ mkdir -p $b
 } > $b/info.txt
 fsync $b/info.txt $dir/count 2>/dev/null
 
+# The end of an earlier boot that died in a kernel panic. A panic never reaches the files
+# below (they are written by processes, and a panic stops those first), but this kernel
+# saves its last messages in the firmware's variable store (efi_pstore), where they show
+# up in /sys/fs/pstore at the next boot. Copied here and then removed: the store is small,
+# and what is left in it would be copied again at every boot.
+for f in /sys/fs/pstore/*; do
+    [ -f "$f" ] || continue
+    mkdir -p $b/pstore
+    cat "$f" > "$b/pstore/${f##*/}" && rm -f "$f"
+done
+[ -d $b/pstore ] && fsync $b/pstore/* 2>/dev/null
+
 # dmesg flushes every line (toybox marks it line-buffered); logcat writes each entry
 # as it arrives and keeps two files of 4 MiB.
 dmesg -w > $b/kernel.txt &

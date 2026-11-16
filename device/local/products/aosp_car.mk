@@ -46,6 +46,13 @@ $(call inherit-product, device/lineage/car/lineage_car_vendor.mk)
 PRODUCT_PACKAGES += \
     CarServiceOverlayLocal
 
+# Launcher setting that names Organic Maps for the map card of the home screen
+# (device/local/products/rro). It is in the image but switched off, and has no effect while
+# AOSP's maps placeholder is enabled: AOSP has no maps app, so the app is installed
+# afterwards, by scripts/car-map.sh, which then switches this on and the placeholder off.
+PRODUCT_PACKAGES += \
+    CarLauncherMapOverlayLocal
+
 # Broadcast radio HAL, AOSP's reference implementation (made-up stations). Without a radio
 # HAL the Radio app, which the car product always includes, crashes when it starts.
 PRODUCT_PACKAGES += \
@@ -56,3 +63,14 @@ PRODUCT_COPY_FILES += \
 # The screen is a landscape one and cannot rotate
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.screen.landscape.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.screen.landscape.xml
+
+# Needed for the map card of the home screen, which shows the maps app in a window embedded
+# in the launcher. Android switches multi-window off at boot unless the device declares
+# split-screen, free-form windows, picture-in-picture or this feature
+# (ActivityTaskManagerService.retrieveSettings). Without any of them the maps app starts
+# full-screen, is pushed behind the launcher, and the card stays blank. The PC products get
+# free-form windows from device/virt/virt-common, which leaves them out of a car product;
+# AOSP's car emulator declares this feature for the same purpose
+# (device/generic/car/emulator/car_emulator_vendor.mk).
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.software.activities_on_secondary_displays.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.activities_on_secondary_displays.xml
