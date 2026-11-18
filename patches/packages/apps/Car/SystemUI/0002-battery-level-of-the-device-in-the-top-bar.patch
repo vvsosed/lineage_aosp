@@ -1,0 +1,163 @@
+Car SystemUI: the level of the device's own battery in the top bar
+
+Applies to packages/apps/Car/SystemUI of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The car interface shows no battery level anywhere: a car has no battery of that kind, and
+the battery controller of this SystemUI is a stand-in (NoOpBatteryController; the other
+one, CarBatteryController, is the battery of a phone connected over Bluetooth). On a
+notebook that leaves no way to see how much charge is left.
+
+The change: a view of its own, BatteryPercentView, left of the clock in the standard top
+bar: the battery icon of the phone interface (ThemedBatteryDrawable, with its bolt while
+on mains power and its red at the critical level) and the percentage, in the clock's text
+style. It listens to ACTION_BATTERY_CHANGED itself and needs nothing injected.
+
+It is shown only where the property debug.systembar.battery is 1 and Android reports a
+battery as present. The property is set by the device that has a real battery service
+(device/xiaomi/tm1709/device.mk): the VM products run the stand-in service made for
+virtual machines, which always reports 85 %, charging, present, and would get a made-up
+reading in the bar. Read once, when the bar is built.
+
+To see it without a battery (a VM, with the property set by hand before SystemUI
+starts): "cmd battery set present true", "cmd battery set level 37", "cmd battery unplug",
+and "cmd battery reset" to end.
+
+diff --git a/pods/systembar/standard/res/layout/car_top_system_bar.xml b/pods/systembar/standard/res/layout/car_top_system_bar.xml
+index 8276589..dc6645c 100644
+--- a/pods/systembar/standard/res/layout/car_top_system_bar.xml
++++ b/pods/systembar/standard/res/layout/car_top_system_bar.xml
+@@ -55,6 +55,17 @@
+                 />
+         </FrameLayout>
+ 
++        <!-- The device's own battery, for a machine that has one (see the class). -->
++        <com.android.systemui.car.systembar.BatteryPercentView
++            android:id="@+id/device_battery"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:layout_centerVertical="true"
++            android:layout_toLeftOf="@id/clock_container"
++            android:singleLine="true"
++            android:visibility="gone"
++            style="@style/SystemBarClockText"/>
++
+         <include layout="@layout/read_only_status_icons"
+             android:layout_width="wrap_content"
+             android:layout_height="match_parent"
+diff --git a/src/com/android/systemui/car/systembar/BatteryPercentView.java b/src/com/android/systemui/car/systembar/BatteryPercentView.java
+new file mode 100644
+index 0000000..b1acf3c
+--- /dev/null
++++ b/src/com/android/systemui/car/systembar/BatteryPercentView.java
+@@ -0,0 +1,110 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.car.systembar;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.BatteryManager;
++import android.os.SystemProperties;
++import android.util.AttributeSet;
++import android.widget.TextView;
++
++import com.android.settingslib.graph.ThemedBatteryDrawable;
++
++import java.text.NumberFormat;
++
++/**
++ * The level of the device's own battery in a system bar: the battery icon of the phone
++ * interface and a percentage. A car has no such battery and the car interface shows none;
++ * this is for a machine that has one, such as a notebook.
++ *
++ * <p>Shown only where the property {@code debug.systembar.battery} is 1 and Android reports
++ * a battery as present. The property is there because a product can run a stand-in battery
++ * service that reports made-up values (the one for virtual machines: always 85 %).
++ */
++public class BatteryPercentView extends TextView {
++    private static final String PROPERTY = "debug.systembar.battery";
++    /** Width of the icon for a height of 1 (ThemedBatteryDrawable is drawn 12 by 20). */
++    private static final float ICON_ASPECT = 12f / 20f;
++
++    private final boolean mEnabled;
++    private final ThemedBatteryDrawable mIcon;
++    private boolean mRegistered;
++
++    private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            update(intent);
++        }
++    };
++
++    public BatteryPercentView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        mEnabled = SystemProperties.getBoolean(PROPERTY, false);
++        int color = getCurrentTextColor();
++        mIcon = new ThemedBatteryDrawable(context, color);
++        // The filled part in the text's colour, the empty part in the same colour at 30 %.
++        mIcon.setColors(color, (color & 0x00FFFFFF) | 0x4D000000, color);
++        int height = Math.round(getTextSize());
++        mIcon.setBounds(0, 0, Math.round(height * ICON_ASPECT), height);
++        setCompoundDrawablesRelative(mIcon, null, null, null);
++        setCompoundDrawablePadding(Math.round(getTextSize() * 0.25f));
++        setVisibility(GONE);
++    }
++
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        if (!mEnabled || mRegistered) {
++            return;
++        }
++        // A sticky broadcast: the call returns the last one, so the level is there at once.
++        Intent last = getContext().registerReceiver(mReceiver,
++                new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++        mRegistered = true;
++        if (last != null) {
++            update(last);
++        }
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        if (mRegistered) {
++            getContext().unregisterReceiver(mReceiver);
++            mRegistered = false;
++        }
++        super.onDetachedFromWindow();
++    }
++
++    private void update(Intent intent) {
++        boolean present = intent.getBooleanExtra(BatteryManager.EXTRA_PRESENT, false);
++        int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
++        if (!present || level < 0 || scale <= 0) {
++            setVisibility(GONE);
++            return;
++        }
++        int percent = Math.round(100f * level / scale);
++        mIcon.setBatteryLevel(percent);
++        // The bolt in the icon: on mains power, whether or not the battery takes charge.
++        mIcon.setCharging(intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0);
++        setText(NumberFormat.getPercentInstance().format(percent / 100.0));
++        setVisibility(VISIBLE);
++    }
++}

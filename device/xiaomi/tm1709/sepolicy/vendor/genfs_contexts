@@ -1,0 +1,12 @@
+# Battery (ACPI device PNP0C0A, "BAT1") and mains adapter (ACPI0003, "ACAD"). The kernel's
+# values are in /sys/class/power_supply/NAME/, which are links to these two directories.
+# Android's health service may read files with the label sysfs_batteryinfo only; without
+# these lines the files are plain "sysfs" and it is refused ("avc: denied { read } ...
+# name="type" ... scontext=u:r:hal_health_default:s0 tcontext=u:object_r:sysfs:s0").
+#
+# A third power supply can appear: the battery of a wireless mouse or keyboard
+# (hidpp_battery_0, below the USB device). It keeps the label "sysfs", so the health
+# service is refused there, once per connection, and leaves it out, which is right: it is
+# not the notebook's battery.
+genfscon sysfs /devices/LNXSYSTM:00/LNXSYBUS:00/PNP0C0A:00/power_supply u:object_r:sysfs_batteryinfo:s0
+genfscon sysfs /devices/platform/ACPI0003:00/power_supply                u:object_r:sysfs_batteryinfo:s0

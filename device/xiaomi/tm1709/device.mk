@@ -33,6 +33,16 @@ TARGET_PREBUILT_KERNEL_USE := 6.18-tm1709
 # 2026-11-17: three attempts of the new slot, then GRUB returned to the old one.
 PRODUCT_COMPRESSED_APEX := false
 
+# Battery: the health service that reads the kernel's power supplies (the battery BAT1 and
+# the mains adapter ACAD). The family says "no battery" (TARGET_HAS_BATTERY := false in
+# virt-common.mk, which cannot be changed from here) and so takes the stand-in made for
+# virtual machines, health-service.cuttlefish: always 85 %, charging. The choice itself is
+# made with "?=" (device/mainline/common/optional/options.mk) and is taken here, before
+# the inherit line. The service may read only files with the label sysfs_batteryinfo:
+# sepolicy/vendor/genfs_contexts gives it to the two devices. In a VM, which has neither,
+# this service reports "no battery, level 0", and Android does not shut down for that.
+TARGET_HEALTH_HAL := default-aidl
+
 # Resource values of this device (overlay/): the screen timeout of a new data partition
 # and the lowest position of the brightness slider. Listed before the family's own
 # directories, which the inherited files add below: the first directory with a value wins.
@@ -77,6 +87,12 @@ PRODUCT_PACKAGES += \
 # level 0 is 504 of 7500. Read at every change: "su 0 setprop" tries another value.
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.min_display_brightness=0.0015
+
+# Battery level in the top bar of the car interface, which shows none of its own
+# (patches/packages/apps/Car/SystemUI/0002). Set here and not for every car product: the VM
+# products run the stand-in battery service, and its made-up 85 % does not belong in a bar.
+PRODUCT_PRODUCT_PROPERTIES += \
+    debug.systembar.battery=1
 
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.

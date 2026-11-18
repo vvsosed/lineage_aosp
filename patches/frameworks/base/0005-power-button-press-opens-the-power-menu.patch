@@ -1,0 +1,136 @@
+Power button: a press opens the power menu, which the car builds show at once
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The notebook's power button is an ACPI button (PNP0C0C and LNXPWRBN, "Power Button" in
+/proc/bus/input/devices). Its driver reports the press and the release together when the
+firmware signals the button (drivers/acpi/button.c, acpi_button_notify: key down, sync, key
+up, sync), however long it is held. Android therefore sees every press as a short one: the
+long press, which opens the power menu on a phone (config_longPressOnPowerBehavior), never
+happens, and the short press turns the screen off (SHORT_PRESS_POWER_GO_TO_SLEEP). The user
+on 2026-11-18: "When I press power button for 1 second I see black screen. Can we add menu
+with reboot and shutdown buttons?"
+
+1. PhoneWindowManager: a short press behaviour SHORT_PRESS_POWER_GLOBAL_ACTIONS (10), chosen
+   with config_shortPressOnPowerBehavior (the notebook's overlay sets it; nothing changes
+   for a product that does not). A press opens the power menu; a press while the menu is
+   open turns the screen off, as a press did before, and the menu closes with the screen
+   (LegacyGlobalActions dismisses itself at ACTION_SCREEN_OFF). A press on a screen that is
+   off does not reach this code (shouldHandleShortPressPowerAction). Whether it turns the
+   screen on is decided in interceptPowerKeyDown, which in LineageOS's version wakes only
+   with config_supportLongPressPowerWhenNonInteractive; the notebook's overlay sets it.
+
+2. GlobalActions: on a car build (FEATURE_AUTOMOTIVE) the system server's own menu
+   (LegacyGlobalActions) is shown at once. Otherwise the server asks SystemUI first and
+   shows its own menu when SystemUI has not answered within five seconds; car SystemUI
+   has no power menu (no GlobalActionsComponent among its CoreStartables), so on a car
+   build every request waited those five seconds (in the VM: "powerLongPress ...
+   mResolvedLongPressOnPowerBehavior=1" at 15:54:33.460, the menu at 15:54:38.594).
+   isShowing() tells PhoneWindowManager whether a menu is open: from showDialog until the
+   menu reports that it closed.
+
+The items come from config_globalActionsList; the notebook's overlay lists power and
+restart (device/xiaomi/tm1709/overlay).
+
+diff --git a/services/core/java/com/android/server/policy/GlobalActions.java b/services/core/java/com/android/server/policy/GlobalActions.java
+index 76a714c47..5bb530083 100644
+--- a/services/core/java/com/android/server/policy/GlobalActions.java
++++ b/services/core/java/com/android/server/policy/GlobalActions.java
+@@ -15,6 +15,7 @@
+ package com.android.server.policy;
+ 
+ import android.content.Context;
++import android.content.pm.PackageManager;
+ import android.os.Handler;
+ import android.util.Slog;
+ 
+@@ -36,11 +37,18 @@ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+     private boolean mDeviceProvisioned;
+     private boolean mGlobalActionsAvailable;
+     private boolean mShowing;
++    /**
++     * The menu of this class is shown at once. The SystemUI of car builds has no power menu:
++     * asked for one, it does nothing, and this class showed its own after five seconds.
++     */
++    private final boolean mLegacyOnly;
+ 
+     public GlobalActions(Context context, WindowManagerFuncs windowManagerFuncs) {
+         mContext = context;
+         mHandler = new Handler();
+         mWindowManagerFuncs = windowManagerFuncs;
++        mLegacyOnly = context.getPackageManager().hasSystemFeature(
++                PackageManager.FEATURE_AUTOMOTIVE);
+ 
+         mGlobalActionsProvider = LocalServices.getService(GlobalActionsProvider.class);
+         if (mGlobalActionsProvider != null) {
+@@ -64,7 +72,7 @@ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+         mKeyguardShowing = keyguardShowing;
+         mDeviceProvisioned = deviceProvisioned;
+         mShowing = true;
+-        if (mGlobalActionsAvailable) {
++        if (mGlobalActionsAvailable && !mLegacyOnly) {
+             mHandler.postDelayed(mShowTimeout, 5000);
+             mGlobalActionsProvider.showGlobalActions();
+         } else {
+@@ -74,6 +82,11 @@ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+         }
+     }
+ 
++    /** Whether a menu is open: from showDialog until the menu reports that it closed. */
++    boolean isShowing() {
++        return mShowing;
++    }
++
+     @Override
+     public void onGlobalActionsShown() {
+         if (DEBUG) Slog.d(TAG, "onGlobalActionsShown");
+@@ -91,7 +104,7 @@ class GlobalActions implements GlobalActionsProvider.GlobalActionsListener {
+     public void onGlobalActionsAvailableChanged(boolean available) {
+         if (DEBUG) Slog.d(TAG, "onGlobalActionsAvailableChanged " + available);
+         mGlobalActionsAvailable = available;
+-        if (mShowing && !mGlobalActionsAvailable) {
++        if (mShowing && !mGlobalActionsAvailable && !mLegacyOnly) {
+             // Global actions provider died but we need to be showing global actions still, show the
+             // legacy global actions provider and remove timeout callbacks to avoid legacy re-show.
+             mHandler.removeCallbacks(mShowTimeout);
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index e17c6ae56..c5b65cdc9 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -334,6 +334,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     static final int SHORT_PRESS_POWER_DREAM_OR_SLEEP = 7;
+     static final int SHORT_PRESS_POWER_HUB_OR_DREAM_OR_SLEEP = 8;
+     static final int SHORT_PRESS_POWER_DREAM_OR_AWAKE_OR_SLEEP = 9;
++    // The power menu, for a power button that cannot be held: an ACPI button reports its
++    // press and its release together, so a long press never happens. A press while the menu
++    // is open turns the screen off.
++    static final int SHORT_PRESS_POWER_GLOBAL_ACTIONS = 10;
+ 
+     // must match: config_LongPressOnPowerBehavior in config.xml
+     // The config value can be overridden using Settings.Global.POWER_BUTTON_LONG_PRESS
+@@ -1421,6 +1425,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                             () -> sleepDefaultDisplayFromPowerButton(eventTime, 0));
+                     break;
+                 }
++                case SHORT_PRESS_POWER_GLOBAL_ACTIONS: {
++                    // The menu closes when the screen goes off.
++                    if (mGlobalActions != null && mGlobalActions.isShowing()) {
++                        sleepDefaultDisplayFromPowerButton(eventTime, 0);
++                    } else {
++                        showGlobalActions();
++                    }
++                    break;
++                }
+             }
+         }
+     }
+@@ -7532,6 +7545,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 return "SHORT_PRESS_POWER_GO_HOME";
+             case SHORT_PRESS_POWER_CLOSE_IME_OR_GO_HOME:
+                 return "SHORT_PRESS_POWER_CLOSE_IME_OR_GO_HOME";
++            case SHORT_PRESS_POWER_GLOBAL_ACTIONS:
++                return "SHORT_PRESS_POWER_GLOBAL_ACTIONS";
+             default:
+                 return Integer.toString(behavior);
+         }

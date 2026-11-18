@@ -1,0 +1,52 @@
+Car Settings: the Sound screen opens when the car audio service runs in legacy mode
+
+Applies to packages/apps/Car/Settings of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+Settings -> Sound closed Settings at once on this project's car builds:
+
+    java.lang.IllegalStateException: Non legacy routing is required
+        at android.car.media.CarAudioManager.getOutputDeviceForUsage(CarAudioManager.java:1859)
+        at ...sound.audiorouting.AudioRouteController.getActiveDeviceName(AudioRouteController.java:77)
+        at ...sound.audiorouting.AudioRouteController.updateState(AudioRouteController.java:72)
+
+The first item of the screen ("audio output") shows the device that media plays on. It
+asks the car audio service, and the service answers that question only when it routes
+audio itself ("dynamic routing", which needs an audio service with one output per kind of
+sound, as a car's amplifier has). These builds run ordinary audio hardware (a PC sound
+card) and the service in its legacy mode ("Run in legacy mode? true" in "dumpsys
+car_service --services CarAudioService"), where the question is refused with the exception
+above. The item has no check for that; the code it leads to has one
+(AudioRoutesManager: isAudioFeatureEnabled(AUDIO_FEATURE_DYNAMIC_ROUTING)).
+
+The change: the item reports itself as unsupported when dynamic routing is off, so the
+screen leaves it out. The rest of the screen (the volume sliders and the three ringtone
+items) works in legacy mode.
+
+Reproduced in the VM on 2026-11-18 with "am start --user 10 -a
+android.settings.SOUND_SETTINGS".
+
+diff --git a/src/com/android/car/settings/sound/audiorouting/AudioRouteController.java b/src/com/android/car/settings/sound/audiorouting/AudioRouteController.java
+index 81c8a9f..5488ae0 100644
+--- a/src/com/android/car/settings/sound/audiorouting/AudioRouteController.java
++++ b/src/com/android/car/settings/sound/audiorouting/AudioRouteController.java
+@@ -54,6 +54,19 @@ public class AudioRouteController extends PreferenceController<Preference> {
+         mMediaUsage = context.getResources().getInteger(R.integer.audio_route_selector_usage);
+     }
+ 
++    /**
++     * The item shows the output device of a usage, which the car audio service knows only
++     * with dynamic routing; in its legacy mode the question is answered with an exception.
++     */
++    @Override
++    protected int getDefaultAvailabilityStatus() {
++        if (mCarAudioManager == null || !mCarAudioManager.isAudioFeatureEnabled(
++                CarAudioManager.AUDIO_FEATURE_DYNAMIC_ROUTING)) {
++            return UNSUPPORTED_ON_DEVICE;
++        }
++        return AVAILABLE;
++    }
++
+     @Override
+     public boolean handlePreferenceClicked(Preference preference) {
+         if (Flags.newAudioRoutingUi()) {

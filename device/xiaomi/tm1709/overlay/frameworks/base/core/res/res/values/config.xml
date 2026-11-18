@@ -6,7 +6,36 @@
   range, too bright for a dark room. Setting 1 is level 0, and the composer's floor
   (vendor.hwc.drm.min_display_brightness in device.mk) makes that 504 of 7,500. Without
   that floor level 0 would be panel value 1, an unlit screen: the two belong together.
+
+  config_shortPressOnPowerBehavior 10: a press of the power button opens the power menu,
+  and a second press while it is open turns the screen off (the framework's 1 turned it
+  off at once). The value is this project's (patches/frameworks/base/0005). The button
+  cannot be held: it is an ACPI button, whose driver reports the press and the release
+  together however long it is held, so the framework's long press, which opens the menu
+  on a phone, never happens here.
+
+  config_globalActionsList: the items of that menu. The framework's list adds Lockdown
+  (this machine has no lock screen) and items that the system server's own menu cannot
+  show (emergency, logout, screenshot); the car builds use that menu, because their
+  SystemUI has none.
+
+  config_supportLongPressPowerWhenNonInteractive: without it the power button does not
+  turn a dark screen on. AOSP wakes the screen at every press of the button while it is
+  off (PhoneWindowManager.interceptPowerKeyDown); LineageOS changed that for its "torch on
+  long press" and wakes only when this value is true and a long press does something
+  (by the framework's default it opens the power menu here: the default asks for the
+  assistant, and without an assistant app that becomes the menu). LineageOS sets the value in
+  its own overlay (vendor/lineage/overlay/common), which this project's AOSP products do
+  not use. Seen in the VM on 2026-11-18: after the press that turned the screen off, every
+  further press logged "Ignoring short press of power button because the device is not
+  interactive" and the screen stayed off.
 -->
 <resources>
     <integer name="config_screenBrightnessSettingMinimum">1</integer>
+    <integer name="config_shortPressOnPowerBehavior">10</integer>
+    <bool name="config_supportLongPressPowerWhenNonInteractive">true</bool>
+    <string-array translatable="false" name="config_globalActionsList">
+        <item>power</item>
+        <item>restart</item>
+    </string-array>
 </resources>
