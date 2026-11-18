@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Runtime permissions of LineageOS's Recorder (org.lineageos.recorder), granted at the first
+    start for every user (installed as /product/etc/default-permissions/tm1709-recorder.xml).
+    None is fixed: each can be taken away again in Settings.
+
+    The app records only when all three are granted (PermissionManager.hasEssentialPermissions)
+    and asks for all three at the first press of its record button. The phone state is for
+    pausing a recording during a call; this machine has no phone, but a "Don't allow" there
+    would leave the app unable to record. Location, for tagging recordings with a place, is
+    off in the app and asked for only when that is switched on.
+-->
+<exceptions>
+    <exception package="org.lineageos.recorder">
+        <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+    </exception>
+</exceptions>

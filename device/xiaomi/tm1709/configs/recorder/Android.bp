@@ -1,0 +1,9 @@
+// Runtime permissions of the Recorder app from its first start (DefaultPermissionGrantPolicy
+// reads etc/default-permissions of each partition).
+prebuilt_etc {
+    name: "tm1709_recorder_default_permissions",
+    src: "default-permissions.xml",
+    filename: "tm1709-recorder.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}

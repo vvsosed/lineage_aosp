@@ -1,0 +1,79 @@
+Car stubs: an audio file opens in the music player, not in a stub
+
+Applies to packages/services/Car of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The car product installs FrameworkPackageStubs, whose activities answer intents that phone
+apps send and that a car has no app for; they only say that no app can do it. They answer at
+priority -1, so that a real app wins. The music player of these images (packages/apps/Music,
+com.android.music) takes a content URI of an audio file in its preview (AudioPreview) at
+priority -1 too, and with two answers of the same priority Android shows a chooser. Seen on
+2026-11-18 with LineageOS's Recorder (device/xiaomi/tm1709/device.mk): its Play button sends
+VIEW of the recording's content URI with the type "audio/*" (ListActivity, TYPE_AUDIO), and
+"Open with" offered Android Open Source Music Player and Activity Stub twice. The two stubs
+were MediaStub (audio/*) and GalleryStub, whose playlist filters (audio/mpegurl and
+audio/x-mpgeurl) match an intent of the type "audio/*" as well.
+
+The four VIEW filters of MediaStub for audio and the two VIEW filters of GalleryStub for
+audio playlists go to priority -2. The music player then is the only answer of the highest
+priority and opens at once (ResolveIntentHelper.chooseBestActivity picks the first answer when
+the first two differ in priority); with no player installed the stubs still answer. Their
+other filters (pictures, video, PICK, search) are unchanged.
+
+diff --git a/FrameworkPackageStubs/AndroidManifest.xml b/FrameworkPackageStubs/AndroidManifest.xml
+index fe178f4..c9390e4 100644
+--- a/FrameworkPackageStubs/AndroidManifest.xml
++++ b/FrameworkPackageStubs/AndroidManifest.xml
+@@ -51,14 +51,14 @@
+                   android:label="@string/stub_name"
+                   android:excludeFromRecents="true"
+                   android:exported="true">
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <data android:mimeType="audio/*"/>
+                 <data android:mimeType="application/ogg"/>
+                 <data android:mimeType="application/x-0gg/application/itunes"/>
+             </intent-filter>
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <data android:scheme="file"/>
+@@ -66,7 +66,7 @@
+                 <data android:mimeType="application/ogg"/>
+                 <data android:mimeType="application/x-ogg"/>
+             </intent-filter>
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <category android:name="android.intent.category.BROWSABLE"/>
+@@ -75,7 +75,7 @@
+                 <data android:mimeType="application/ogg"/>
+                 <data android:mimeType="application/x-ogg"/>
+             </intent-filter>
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW"/>
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <category android:name="android.intent.category.BROWSABLE"/>
+@@ -264,7 +264,7 @@
+                 <category android:name="android.intent.category.DEFAULT"/>
+             </intent-filter>
+ 
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <data android:scheme="http"/>
+@@ -282,7 +282,7 @@
+                 <data android:mimeType="image/*"/>
+             </intent-filter>
+ 
+-            <intent-filter android:priority="-1">
++            <intent-filter android:priority="-2">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT"/>
+                 <data android:mimeType="application/vnd.apple.mpegurl"/>

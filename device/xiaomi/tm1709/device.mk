@@ -94,6 +94,16 @@ PRODUCT_VENDOR_PROPERTIES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     debug.systembar.battery=1
 
+# Voice notes: LineageOS's Recorder (packages/apps/Recorder, org.lineageos.recorder), which
+# the AOSP products leave out; it needs none of LineageOS's services. It records from the
+# built-in microphone into Recordings/Sound records on shared storage. It records only with
+# the microphone, notification and phone state permissions, which it holds from its first
+# start (configs/recorder/default-permissions.xml). A phone-style app: the car interface
+# allows such apps while the car is parked, which this machine always is.
+PRODUCT_PACKAGES += \
+    Recorder \
+    tm1709_recorder_default_permissions
+
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.
 #   Wi-Fi     rtw88/rtw8821c_fw.bin              (external/linux-firmware-mainline)
