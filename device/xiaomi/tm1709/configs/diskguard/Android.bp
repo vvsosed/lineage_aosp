@@ -1,0 +1,8 @@
+// Boot-time guard for the notebook's other internal disk; see diskguard.sh.
+sh_binary {
+    name: "tm1709_diskguard",
+    src: "diskguard.sh",
+    filename: "tm1709-diskguard.sh",
+    init_rc: ["diskguard.rc"],
+    vendor: true,
+}

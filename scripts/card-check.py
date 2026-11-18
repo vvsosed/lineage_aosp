@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compare an SD card with the disk image it was written from. Reads only. Runs on the host.
+"""Compare a card or USB disk with the disk image it was written from. Reads only. Runs on
+the host.
 
     sudo scripts/card-check.py IMAGE /dev/sdX [OUTDIR]
     scripts/card-check.py IMAGE FILE [OUTDIR]          a card image file needs no sudo
@@ -13,8 +14,13 @@ misc, metadata, cache, persist) are expected to differ; the small ones are copie
 owned by the user who called sudo, so that they can be examined without root. userdata is
 not read: it is encrypted with a key that only the Android installation on the card can use.
 
-The notebook image keeps the kernel log and logcat of its last three boots in /bootlog on
-the cache partition (device/xiaomi/tm1709/configs/bootlog). They are extracted to
+The comparison says something only about a disk that still holds the build it was written
+with. An update over adb (scripts/notebook-update.py) writes the new build into the other
+slot: super and one of each pair of boot partitions then differ from every disk image.
+
+The notebook image keeps the kernel log and logcat of its last three boots on the "bootlog"
+partition, which card-write.sh adds (device/xiaomi/tm1709/configs/bootlog; images built
+before the evening of 2026-11-16 kept them in /bootlog on the cache partition). They are extracted to
 OUTDIR/bootlog, from a second copy of the partition whose journal has been replayed: the
 newest boot is only in the journal when Android did not shut down cleanly.
 
@@ -130,28 +136,41 @@ def main():
             if not expected:
                 damaged.append(name)
 
-    cache_copy = os.path.join(outdir, "cache.card.img")
-    if os.path.exists(cache_copy):
+    # The boot logs: on the partition "bootlog", which only the card has, or in /bootlog
+    # on the cache partition of an older image (copied above, because it differs).
+    logs_on, logs_dir = None, "/"
+    if "bootlog" in on_card and on_card["bootlog"][1] <= COPY_LIMIT:
+        b_start, b_size = on_card["bootlog"]
+        whole = bytearray()
+        for off in range(0, b_size, MIB):
+            whole += os.pread(card_fd, min(MIB, b_size - off), b_start + off)
+        save("bootlog.card.img", bytes(whole))
+        say(f"{'bootlog':12s} {b_size // MIB:5d} MiB  only on the card; copied")
+        logs_on = "bootlog"
+    elif os.path.exists(os.path.join(outdir, "cache.card.img")):
+        logs_on, logs_dir = "cache", "/bootlog"
+    if logs_on:
         # e2fsck replays the journal; it works on a second copy and never sees the card.
-        replayed = os.path.join(outdir, "cache.replayed.img")
-        with open(cache_copy, "rb") as src, open(replayed, "wb") as dst:
+        replayed = os.path.join(outdir, f"{logs_on}.replayed.img")
+        with open(os.path.join(outdir, f"{logs_on}.card.img"), "rb") as src, \
+                open(replayed, "wb") as dst:
             dst.write(src.read())
         logs = os.path.join(outdir, "bootlog")
         os.makedirs(logs, exist_ok=True)
         try:
             fsck = subprocess.run(["e2fsck", "-fy", replayed], capture_output=True, text=True)
-            save("cache.e2fsck.txt", (fsck.stdout + fsck.stderr).encode())
-            subprocess.run(["debugfs", "-R", f"rdump /bootlog {logs}", replayed],
+            save(f"{logs_on}.e2fsck.txt", (fsck.stdout + fsck.stderr).encode())
+            subprocess.run(["debugfs", "-R", f"rdump {logs_dir} {logs}", replayed],
                            capture_output=True, text=True)
-            boots = sorted(d for d in os.listdir(os.path.join(logs, "bootlog"))
-                           if d.startswith("boot-")) if os.path.isdir(
-                               os.path.join(logs, "bootlog")) else []
-            say(f"boot logs on the cache partition: {', '.join(boots) or 'none'}"
-                f" (e2fsck exit {fsck.returncode}); extracted to {logs}")
+            found = logs if logs_dir == "/" else os.path.join(logs, "bootlog")
+            boots = sorted(d for d in os.listdir(found)
+                           if d.startswith("boot-")) if os.path.isdir(found) else []
+            say(f"boot logs on the {logs_on} partition: {', '.join(boots) or 'none'}"
+                f" (e2fsck exit {fsck.returncode}); extracted to {found}")
         except FileNotFoundError as e:
             say(f"boot logs not extracted: {e.filename} is not installed")
 
-    for name in sorted(set(on_card) - set(in_image)):
+    for name in sorted(set(on_card) - set(in_image) - {"bootlog"}):
         say(f"{name:12s} {on_card[name][1] // MIB:5d} MiB  only on the card, not read")
 
     if "misc" in on_card:
@@ -165,6 +184,7 @@ def main():
     say()
     if damaged:
         say("RESULT: the card differs from the image where it must not: " + ", ".join(damaged))
+        say("        (as it does by design once it has been updated over adb: see --help)")
     else:
         say("RESULT: every partition that must not change is identical to the image.")
     report.close()

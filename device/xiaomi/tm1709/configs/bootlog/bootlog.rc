@@ -1,6 +1,7 @@
-# Keeps the kernel log and logcat of each boot on the cache partition
-# (tm1709-bootlog.sh explains why). The su domain exists only in userdebug and eng
-# builds; in a user build init refuses to start this service.
+# Keeps the kernel log and logcat of each boot on the "bootlog" partition
+# (tm1709-bootlog.sh explains why, and mounts the partition itself). The su domain
+# exists only in userdebug and eng builds; in a user build init refuses to start this
+# service.
 service tm1709-bootlog /system/bin/sh /vendor/bin/tm1709-bootlog.sh
     class core
     user root
@@ -9,6 +10,6 @@ service tm1709-bootlog /system/bin/sh /vendor/bin/tm1709-bootlog.sh
     disabled
     oneshot
 
-# /cache is mounted by mount_all in "on fs"; the script waits for it anyway.
+# /mnt/vendor exists by then (mount_all in "on fs" mounts the persist partition there).
 on post-fs
     start tm1709-bootlog

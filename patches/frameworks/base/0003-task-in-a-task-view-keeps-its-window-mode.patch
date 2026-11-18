@@ -1,0 +1,51 @@
+Window manager: a task in a task view keeps its window mode
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The car launcher shows the maps app inside its home screen, in a task view: the app's task
+is a root task in multi-window mode with the bounds of the map card. When the same app is
+started from the list of all apps (AppGridActivity, a fullscreen activity), the launch
+parameters take the window mode of the starting activity ("inherit-from-source=fullscreen"),
+and because the task has a mode of its own that differs, the mode is applied to the
+existing task (shouldUpdateExistingTaskWindowingMode, then
+TaskDisplayArea.getOrCreateRootTask: "Update windowing mode if necessary"). The task becomes
+fullscreen, the launcher answers the start by coming forward (CarLauncher,
+onActivityRestartAttempt: "The embedded map component received an intent, therefore
+forcibly bringing the launcher to the foreground"), and the app sits fullscreen behind the
+launcher for good: the map card is white. A start that has no starting activity (the dock,
+which is SystemUI, or "am start") takes the mode from the task and leaves it in the card.
+
+Seen on the notebook on 2026-11-15 and in the VM on 2026-11-16 (the user tapped Google Maps
+in the list of all apps one minute after the first boot of a new image): "dumpsys activity
+containers" has the task with mode=fullscreen override-mode=fullscreen and the card's
+requested-bounds.
+
+The change: the mode of a fullscreen starting activity is not taken over when the target
+is an existing root task that asked for multi-window mode itself and is no bubble. The
+next rule ("inherit-from-task") then keeps the task as it is, as for a start from the
+dock. Bubbles keep AOSP's behaviour (a bubble's app started from a fullscreen activity
+leaves the bubble).
+
+diff --git a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+index 251dbad33..09e284d13 100644
+--- a/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
++++ b/services/core/java/com/android/server/wm/TaskLaunchParamsModifier.java
+@@ -458,6 +458,17 @@ class TaskLaunchParamsModifier extends DefaultLaunchParamsModifier {
+             return false;
+         }
+ 
++        // Local change (this project's patch "task in a task view keeps its window mode"): a
++        // task that lives in a task view, which is a root task that asked for multi-window mode
++        // itself, is not pulled out of it by a start from a fullscreen activity. Bubbles are
++        // left as they are (the check above).
++        if (sourceWindowingMode == WINDOWING_MODE_FULLSCREEN && targetTask != null
++                && targetTask.isRootTask() && !targetTask.mLaunchNextToBubble
++                && targetTask.getRequestedOverrideWindowingMode()
++                        == WINDOWING_MODE_MULTI_WINDOW) {
++            return false;
++        }
++
+         // Skip inheriting if target root task preserves leaf task and windowing modes differ.
+         final Task targetRootTask =
+                 targetTask != null ? targetTask.getPreservedRootTaskIfEnabled() : null;

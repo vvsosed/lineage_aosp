@@ -1,0 +1,61 @@
+Car SystemUI: "show embedded task" brings the task to the front again
+
+Applies to packages/apps/Car/SystemUI of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The car launcher's map card is a task view; the maps app's task lies above the launcher's
+own task. When Home is pressed while the home screen shows, the window manager moves the
+home task to the front, above the map's task, which is hidden (the shell's task view code
+takes its surface away: TaskViewTransitions.startAnimation, TRANSIT_TO_BACK). The launcher
+knows about this and asks for the task to be shown again when it gets the new Home intent
+(CarLauncherViewModel: "we'd call 'hostAppeared()' in onNewIntent"), which ends here, in
+showEmbeddedTask ("Brings the embedded task to the front"). This method calls the shell's
+setTaskViewVisible(visible, reorder), and that returns at once when the shell's own state
+says that the task view is visible. Nothing has told the shell otherwise, so the task
+stays behind the launcher and the map card is white until another app is opened and closed.
+
+Seen in the VM on 2026-11-16: after a tap on the Home button of the home screen the card
+was white, with "wm_task_to_front" for the launcher's task and the map's task below it in
+"dumpsys activity containers"; an "am start" of the maps app, which moves its task to the
+front, brought the map back.
+
+The change: when the shell has the task view as visible, the task is moved to the top
+with reorderTaskViewTask, which has no such check. When the task is on top already, that
+is a transition without changes, which the shell's task view code expects and drops.
+
+diff --git a/src/com/android/systemui/car/wm/taskview/RemoteCarTaskViewServerImpl.java b/src/com/android/systemui/car/wm/taskview/RemoteCarTaskViewServerImpl.java
+index 0d0bc97..b7e87aa 100644
+--- a/src/com/android/systemui/car/wm/taskview/RemoteCarTaskViewServerImpl.java
++++ b/src/com/android/systemui/car/wm/taskview/RemoteCarTaskViewServerImpl.java
+@@ -49,6 +49,7 @@ import com.android.wm.shell.common.ShellExecutor;
+ import com.android.wm.shell.common.SyncTransactionQueue;
+ import com.android.wm.shell.shared.annotations.ShellMainThread;
+ import com.android.wm.shell.taskview.TaskViewBase;
++import com.android.wm.shell.taskview.TaskViewRepository;
+ import com.android.wm.shell.taskview.TaskViewTaskController;
+ import com.android.wm.shell.taskview.TaskViewTransitions;
+ import com.android.wm.shell.windowdecor.WindowDecorViewModel;
+@@ -206,9 +207,20 @@ public class RemoteCarTaskViewServerImpl implements TaskViewBase {
+             if (taskInfo == null) {
+                 return;
+             }
+-            mMainExecutor.execute(() ->
+-                    mTaskViewTransitions.setTaskViewVisible(mTaskViewTaskController, /* visible= */
+-                    true, /* reorder= */ true));
++            mMainExecutor.execute(() -> {
++                // Local change (this project's patch "show embedded task brings it to the
++                // front"): the shell's call below returns at once for a task view that it has
++                // as visible, also when the task is no longer on top.
++                TaskViewRepository.TaskViewState state =
++                        mTaskViewTransitions.getRepository().byTaskView(mTaskViewTaskController);
++                if (state != null && state.mVisible) {
++                    mTaskViewTransitions.reorderTaskViewTask(mTaskViewTaskController,
++                            /* onTop= */ true);
++                    return;
++                }
++                mTaskViewTransitions.setTaskViewVisible(mTaskViewTaskController, /* visible= */
++                        true, /* reorder= */ true);
++            });
+         }
+ 
+         @Override

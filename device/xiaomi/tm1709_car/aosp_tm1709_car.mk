@@ -2,7 +2,7 @@
 # Android Automotive (AOSP) for the Xiaomi Mi Laptop 15.6 (TIMI TM1709).
 #
 # The notebook configuration of device/xiaomi/tm1709 (kernel, firmware, fstab, GRUB
-# entries, compact disk layout), with AOSP's car product in place of the PC/tablet one.
+# entries, two-slot disk layout), with AOSP's car product in place of the PC/tablet one.
 # It is a device of its own (tm1709_car) only so that its build output gets its own
 # directory, out/target/product/tm1709_car, next to the PC build. It uses the kernel that
 # was built for tm1709; there is no kernel stage for this device.

@@ -28,13 +28,15 @@
 #   5. if the image was built before the multi-window fix (see README.md), sets
 #      enable_freeform_support, which takes effect at the next restart of Android
 #   6. checks that the app's window is still inside the card, and restarts the app and the
-#      launcher if it is not, or if one of the steps above changed something. Run again
-#      with everything in place, it changes and restarts nothing and only reports.
+#      launcher if it is not, or if one of the steps above changed something; a window
+#      that is in the card but hidden behind the home screen is moved to the front. Run
+#      again with everything in place, it changes and restarts nothing and only reports.
 #
 # The map then lives in the card and nowhere else. Its icon in the dock (bottom row) shows
-# the home screen. Its icon in the list of all apps must not be used: that tap takes the
-# app's window out of the card and leaves it behind the home screen, the card stays white,
-# and only a restart of the app and the launcher brings it back (step 6; README.md).
+# the home screen. On an image built before 20:42 UTC on 2026-11-16 two things leave the
+# card white, and step 6 repairs both (README.md): a tap on the app's icon in the list of
+# all apps (the app's window leaves the card and stays behind the home screen), and Home
+# pressed while the home screen shows (the window is hidden behind the home screen).
 #
 # It has to be run again after the card was rewritten or the VM recreated: all of this is
 # in Android's data, which that erases. The first start of the app asks to download its
@@ -105,6 +107,22 @@ window_mode() {
     done <<<"$(on_device dumpsys activity containers)"
 }
 
+# Whether the map is hidden behind the home screen: its task is still the card's, but the
+# launcher's task lies above it. Home pressed while the home screen shows does that on an
+# image built before the evening of 2026-11-16 (the launcher asks for the map to come back
+# and the request is dropped; see README.md). Starting the app the way its icon does moves
+# its task to the top again, without stopping anything.
+behind_home() {
+    local top
+    top="$(on_device dumpsys activity containers \
+        | sed -n 's/.*ActivityRecord{[0-9a-f]* u[0-9]* \([^ ]*\) t[0-9]*}.*/\1/p' | head -n 1)"
+    [[ "$top" == "$launcher/"*CarLauncher ]]
+}
+bring_to_front() {
+    on_device am start --user "$user" -a android.intent.action.MAIN \
+        -c android.intent.category.LAUNCHER -p "$1" >/dev/null 2>&1 || true
+}
+
 if [[ "$answer" == */* && "$answer" != "$placeholder"/* && "$answer" != "$app"/* ]]; then
     other="${answer%%/*}"
     echo "map card:     belongs to $other, the maps app that Android knows"
@@ -115,6 +133,10 @@ if [[ "$answer" == */* && "$answer" != "$placeholder"/* && "$answer" != "$app"/*
         echo "card:         the app was not running"
         on_device am force-stop --user "$user" "$launcher"
         echo "Done: the launcher was restarted, and the card starts the app again."
+    elif [[ "${window,,}" == multi-window ]] && behind_home; then
+        echo "card:         the app's window was behind the home screen (Home was pressed there)"
+        bring_to_front "$other"
+        echo "Done: the app's window was moved to the front, and the card shows it again."
     elif [[ "${window,,}" == multi-window ]]; then
         echo "card:         shows the app; nothing was changed"
     else
@@ -123,7 +145,7 @@ if [[ "$answer" == */* && "$answer" != "$placeholder"/* && "$answer" != "$app"/*
         on_device am force-stop --user "$user" "$launcher"
         echo "Done: the app and the launcher were restarted, and the card shows the app again."
     fi
-    echo "Use the map in the card, or its icon in the dock; not its icon in the list of all apps."
+    echo "On an image built before 20:42 UTC on 2026-11-16: use the map in the card or its icon in the dock, not its icon in the list of all apps."
     echo "Organic Maps is not set up while that app is there. To give it the card:"
     echo "  adb -s $serial shell pm disable-user --user $user $other      (back: pm enable --user $user $other)"
     echo "and run this script again."
@@ -254,6 +276,9 @@ if [[ $changed -eq 1 || $restart -eq 1 ]]; then
     :
 elif [[ -z "$window" ]]; then
     echo "card:         the app is not running (opening any other app and coming back starts it)"
+elif [[ "${window,,}" == multi-window ]] && behind_home; then
+    echo "card:         the app's window was behind the home screen (Home was pressed there); moved to the front"
+    bring_to_front "$app"
 elif [[ "${window,,}" == multi-window ]]; then
     echo "card:         shows the app"
 else
@@ -280,5 +305,5 @@ elif [[ $changed -eq 1 ]]; then
 else
     echo "Nothing had to be changed; the app and the launcher were left running."
 fi
-echo "Use the map in the card, or its icon in the dock; not its icon in the list of all apps."
+echo "On an image built before 20:42 UTC on 2026-11-16: use the map in the card or its icon in the dock, not its icon in the list of all apps."
 

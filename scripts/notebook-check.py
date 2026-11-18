@@ -6,25 +6,25 @@
 
     ADDRESS  the notebook's address, as Settings -> About shows it (port 5555 is assumed)
 
-The card reader of the notebook returns wrong data now and then without reporting an error
-(see README.md), and Android then runs with a damaged copy of a file in memory until the
-next boot. So a boot that completes is not proof of a good boot. For each boot this script
-reports:
+A disk can return wrong data without reporting an error (the USB card reader that the
+notebook ran from until 2026-11-17 did, see README.md), and Android then runs with a
+damaged copy of a file in memory until the next boot. So a boot that completes is not
+proof of a good boot. For each boot this script reports:
 
-  - the card reader setting (usb-storage.quirks on the kernel command line, max_sectors_kb)
-  - whether the reader's USB device node is closed to Android (tm1709-readerguard): a
-    request that Android's USB service sends to the reader during a read is what makes the
-    read come back wrong
-  - I/O and file system errors in the kernel log
+  - where the system disk is: on the internal SATA controller (the SSD in the M.2 slot)
+    or on USB
+  - whether another internal SATA disk (the notebook's hard disk) is visible to Android;
+    tm1709-diskguard detaches it at every boot
+  - I/O and file system errors in the kernel log; with the system disk on USB also every
+    USB device that was reset or unplugged
   - processes that crashed since boot (listed only: a crash while every file compares
-    equal is a fault of the software, not of the reader)
-  - processes that Android declared "not responding" since boot (listed only: on the
-    notebook that is the slow card, a process that took too long to start or to answer; a
-    car build closes such a process at once, and the map card of the home screen then
-    starts its app again a few seconds later)
+    equal is a fault of the software, not of the disk)
+  - processes that Android declared "not responding" since boot (listed only: a process
+    that took too long to start or to answer; a car build closes such a process at once,
+    and the map card of the home screen then starts its app again a few seconds later)
   - every file of the system partitions, and every file inside the mounted APEX modules,
     compared with the build output by SHA-256. Files that this boot has already read are
-    compared as the system uses them (from memory); the rest are read from the card.
+    compared as the system uses them (from memory); the rest are read from the disk.
 
 The lists of hashes are made from out/target/product/<device> of the device that the
 notebook reports, and kept in ~/aosp/logs/notebook-check/. The report, the kernel log and
@@ -51,22 +51,24 @@ OUT = os.environ.get("AOSP_OUT", os.path.join(WORK, "out"))
 PARTITIONS = ("system", "system_ext", "product", "vendor")
 KERNEL_ERRORS = re.compile(
     r"I/O error|critical (medium|target) error|EXT4-fs error|erofs: .*(error|corrupt)"
-    r"|verity.*(corrupt|mismatch)|reset (high|full|low)-speed USB|USB disconnect")
+    r"|verity.*(corrupt|mismatch)")
+# A fault only while the system disk is on USB. With the system on an
+# internal disk, a memory stick that is pulled out writes the same lines.
+USB_EVENTS = re.compile(r"reset (high|full|low)-speed USB|USB disconnect")
 # An "application not responding" entry of Android's event log: process name and reason
 NOT_RESPONDING = re.compile(r"am_anr\s*: \[\d+,\d+,([^,]+),\d+,(.*)\]\s*$")
 BOOT_TIMEOUT = 600
-# Prints the usbfs node of the USB device that the system disk sits on, and the node's
-# permissions; nothing when that disk is not on USB. The same walk through sysfs as in
-# device/xiaomi/tm1709/configs/readerguard/readerguard.sh.
-READER_NODE = r"""
+# Prints the disk that holds the system: its name, "usb", "sata" or "other", and its model.
+SYSTEM_DISK = r"""
 dev=$(readlink -f /dev/block/by-name/super); sys=$(readlink -f /sys/class/block/${dev##*/})
-while [ -n "$sys" ] && [ "$sys" != /sys ]; do
-    if [ -f $sys/busnum ] && [ -f $sys/devnum ]; then
-        node=$(printf /dev/bus/usb/%03d/%03d $(cat $sys/busnum) $(cat $sys/devnum))
-        echo "$node $(stat -c %a $node)"
-        break
-    fi
-    sys=${sys%/*}
+sys=${sys%/*}
+case $sys in */usb[0-9]*/*) how=usb ;; */ata[0-9]*/host*) how=sata ;; *) how=other ;; esac
+echo "${sys##*/} $how $(cat $sys/device/model 2>/dev/null)"
+"""
+# Prints every disk on a SATA port: name and model.
+SATA_DISKS = r"""
+for d in /sys/block/sd*; do
+    case $(readlink -f $d) in */ata[0-9]*/host*) echo "${d##*/} $(cat $d/device/model)" ;; esac
 done
 """
 
@@ -198,37 +200,46 @@ def check_boot(nb, outdir, say):
     problems = []
     device = nb.prop("ro.product.device")
     built, image_list, apex_list = manifests(device, say)
-    boot = nb.sh("cat /cache/bootlog/count 2>/dev/null").strip() or "?"
+    # The boot log service counts the boots (on the cache partition in single-slot images).
+    boot = nb.sh("cat /mnt/vendor/bootlog/count 2>/dev/null"
+                 " || cat /cache/bootlog/count 2>/dev/null").strip() or "?"
     uptime = nb.sh("cut -d' ' -f1 /proc/uptime").strip()
-    say(f"{nb.prop('ro.product.name')}, boot number {boot} of this card, up for {uptime} s")
+    slot = nb.prop("ro.boot.slot_suffix")
+    say(f"{nb.prop('ro.product.name')}, boot number {boot} of this disk, "
+        + (f"slot {slot.lstrip('_')}, " if slot else "") + f"up for {uptime} s")
     if nb.prop("ro.build.date.utc") != built:
-        say("NOTE: the card holds another build than the build output; files that the "
+        say("NOTE: the disk holds another build than the build output; files that the "
             "rebuild changed will be reported as damaged")
 
-    quirk = re.search(r"usb-storage\.quirks=\S+", nb.sh("cat /proc/cmdline"))
-    max_kb = nb.sh("cat /sys/block/sda/queue/max_sectors_kb").strip()
-    say(f"card reader: {quirk.group(0) if quirk else 'no usb-storage.quirks'}, "
-        f"at most {max_kb} KiB per transfer")
-    if not quirk:
-        problems.append("the card reader setting is not on the kernel command line")
-    reader = nb.sh(READER_NODE).split()
-    if len(reader) == 2:
-        node, mode = reader
-        if mode == "0":
-            say(f"card reader: {node} is closed to Android's USB service")
-        else:
-            say(f"card reader: {node} is OPEN to Android's USB service (mode {mode}); "
-                "this image has no tm1709-readerguard, or it did not run")
-            problems.append("Android can send USB requests to the card reader")
+    disk, how, model = (nb.sh(SYSTEM_DISK).strip().split(None, 2) + ["?", "other", ""])[:3]
+    where = {"usb": "on USB", "sata": "on the internal SATA controller"}.get(how, "not on USB or SATA")
+    say(f"system disk: {disk}, {where}" + (f" ({model.strip()})" if model.strip() else ""))
+    for line in nb.sh(SATA_DISKS).splitlines():
+        other = line.split(None, 1)
+        if other and other[0] != disk:
+            say(f"internal disk {other[0]} ({other[1].strip() if len(other) > 1 else '?'}) is "
+                "VISIBLE to Android; this image has no tm1709-diskguard, or it did not run")
+            problems.append(f"Android can reach the internal disk {other[0]}")
+    for line in nb.sh("dmesg | grep tm1709-diskguard:").splitlines():
+        say("internal disks: " + line.split("tm1709-diskguard:", 1)[1].strip())
 
     tag = f"boot-{boot}"
     dmesg = nb.sh("dmesg")
     with open(os.path.join(outdir, tag + ".kernel.txt"), "w") as f:
         f.write(dmesg)
+    usb_events = [line for line in dmesg.splitlines() if USB_EVENTS.search(line)]
     errors = [line for line in dmesg.splitlines() if KERNEL_ERRORS.search(line)]
+    if how != "sata":
+        errors = [line for line in dmesg.splitlines()
+                  if KERNEL_ERRORS.search(line) or USB_EVENTS.search(line)]
     say(f"kernel log: {len(errors)} I/O or file system error lines")
     for line in errors[:5]:
         say("    " + line[:160])
+    if how == "sata" and usb_events:
+        say(f"USB devices reset or unplugged since boot (not counted, the system disk is "
+            f"not on USB): {len(usb_events)}")
+        for line in usb_events[:5]:
+            say("    " + line[:160])
     if errors:
         problems.append(f"{len(errors)} error lines in the kernel log")
 
@@ -312,7 +323,8 @@ def main():
             if not nb.wait_for_boot(BOOT_TIMEOUT):
                 say(f"RESULT: the notebook did not come back to the network within "
                     f"{BOOT_TIMEOUT // 60} minutes. Look at its screen; if Android is up "
-                    "without Wi-Fi, the boot log on the card will say why (card-check.py).")
+                    "without Wi-Fi, its boot log says why: after the next good start, "
+                    "adb shell su 0 ls /mnt/vendor/bootlog")
                 lost = True
                 break
             say(f"back after {time.time() - started:.0f} s")

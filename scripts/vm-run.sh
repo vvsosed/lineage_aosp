@@ -19,6 +19,10 @@
 #                  IMAGE FILE --size 29G) from an emulated USB card reader. The VM disks
 #                  are not attached. In GRUB choose the first entry within 10 seconds,
 #                  because the image's default entry is for the notebook's Intel GPU.
+#   --sata         with --card: attach FILE as an internal SATA disk instead (as an SSD in
+#                  the notebook's M.2 slot). A second SATA disk, to stand for the
+#                  notebook's hard disk, goes behind "--":
+#                  -- -drive if=none,id=hdd,format=raw,file=F -device ide-hd,bus=ide.1,drive=hdd
 #
 # Environment: VM_CPUS (default 6), VM_MEM (default 6G),
 #              VM_RES (default 1280x800): Android's screen size, WIDTHxHEIGHT
@@ -35,7 +39,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$here/scripts/env.sh"
 
-display=sdl gl=1 headless=0 serial_log=0 card=""
+display=sdl gl=1 headless=0 serial_log=0 card="" sata=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --sdl) display=sdl ;;
@@ -44,13 +48,15 @@ while [[ $# -gt 0 ]]; do
         --headless) headless=1 ;;
         --serial-log) serial_log=1 ;;
         --card) [[ $# -ge 2 ]] || die "--card needs an image file"; card="$2"; shift ;;
+        --sata) sata=1 ;;
         --) shift; break ;;
-        -h|--help) sed -n '2,33p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,37p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) die "unknown option: $1" ;;
     esac
     shift
 done
 
+(( ! sata )) || [[ -n "$card" ]] || die "--sata needs --card FILE"
 ovmf_code="${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}"
 [[ -f "$ovmf_code" ]] || die "UEFI firmware not found at $ovmf_code (set OVMF_CODE)"
 if [[ -n "$card" ]]; then
@@ -64,11 +70,20 @@ if [[ -n "$card" ]]; then
         cp "$ovmf_vars" "$vars"
         chmod u+w "$vars"
     fi
-    name="Android (card image in a USB reader)"
-    disks=(
-        -drive if=none,id=card,format=raw,file="$card"
-        -device usb-storage,bus=xhci.0,drive=card,removable=on,bootindex=0
-    )
+    if (( sata )); then
+        # The q35 machine's own SATA controller (00:1f.2), first port.
+        name="Android (disk image on an internal SATA port)"
+        disks=(
+            -drive if=none,id=card,format=raw,discard=unmap,file="$card"
+            -device ide-hd,bus=ide.0,drive=card,bootindex=0
+        )
+    else
+        name="Android (card image in a USB reader)"
+        disks=(
+            -drive if=none,id=card,format=raw,file="$card"
+            -device usb-storage,bus=xhci.0,drive=card,removable=on,bootindex=0
+        )
+    fi
 else
     vars="$VM_DIR/OVMF_VARS.fd"
     for f in "$vars" "$VM_DIR/vda.qcow2" "$VM_DIR/vdb.qcow2"; do
