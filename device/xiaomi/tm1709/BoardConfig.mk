@@ -33,6 +33,16 @@ TARGET_KERNEL_CONFIG_EXT += \
 BOARD_VENDOR_KERNEL_MODULES_LOAD += \
     rtw88_8821ce.ko
 
+# Wi-Fi: the driver's "deep" power-save mode off. With it (the driver's default for this
+# chip) the chip's firmware stops answering: "firmware failed to leave lps state" every
+# two seconds from some minutes after boot, and after hours "failed to send h2c command"
+# without end and a network that loses nearly every packet. A known fault of the RTL8821CE
+# that the driver's maintainers leave to a setting per machine. Ordinary Wi-Fi power
+# saving stays on. The module loader takes "module.parameter=value" from the kernel
+# command line; check with: cat /sys/module/rtw88_core/parameters/disable_lps_deep
+BOARD_KERNEL_CMDLINE += \
+    rtw88_core.disable_lps_deep=Y
+
 # SELinux
 BOARD_VENDOR_SEPOLICY_DIRS += \
     $(TM1709_PATH)/sepolicy/vendor

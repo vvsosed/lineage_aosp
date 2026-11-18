@@ -17,6 +17,9 @@ proof of a good boot. For each boot this script reports:
     tm1709-diskguard detaches it at every boot
   - I/O and file system errors in the kernel log; with the system disk on USB also every
     USB device that was reset or unplugged
+  - whether the Wi-Fi chip's firmware has stopped answering its driver (the notebook's
+    RTL8821CE does that with the driver's deep power-save mode on; this image switches
+    the mode off on the kernel command line)
   - processes that crashed since boot (listed only: a crash while every file compares
     equal is a fault of the software, not of the disk)
   - processes that Android declared "not responding" since boot (listed only: a process
@@ -55,6 +58,11 @@ KERNEL_ERRORS = re.compile(
 # A fault only while the system disk is on USB. With the system on an
 # internal disk, a memory stick that is pulled out writes the same lines.
 USB_EVENTS = re.compile(r"reset (high|full|low)-speed USB|USB disconnect")
+# The Wi-Fi driver getting no answer from the chip's firmware. A line or two happen in a
+# good boot; once the firmware is stuck they come every two seconds without end.
+WIFI_FAULT = re.compile(r"rtw88.*(failed to leave lps state|failed to send h2c command"
+                        r"|failed to ack driver)")
+WIFI_FAULT_LIMIT = 10
 # An "application not responding" entry of Android's event log: process name and reason
 NOT_RESPONDING = re.compile(r"am_anr\s*: \[\d+,\d+,([^,]+),\d+,(.*)\]\s*$")
 BOOT_TIMEOUT = 600
@@ -242,6 +250,17 @@ def check_boot(nb, outdir, say):
             say("    " + line[:160])
     if errors:
         problems.append(f"{len(errors)} error lines in the kernel log")
+
+    deep_off = nb.sh("cat /sys/module/rtw88_core/parameters/disable_lps_deep").strip()
+    if deep_off in ("Y", "N"):
+        wifi = [line for line in dmesg.splitlines() if WIFI_FAULT.search(line)]
+        say("Wi-Fi driver: deep power save "
+            + ("off" if deep_off == "Y" else "ON (an image without the setting)")
+            + f", {len(wifi)} lines about the chip's firmware not answering")
+        for line in wifi[:2] + wifi[2:][-1:]:
+            say("    " + line[:160])
+        if len(wifi) > WIFI_FAULT_LIMIT:
+            problems.append("the Wi-Fi chip's firmware does not answer its driver")
 
     crash = nb.sh("logcat -b crash -d", timeout=120)
     with open(os.path.join(outdir, tag + ".crashes.txt"), "w") as f:
