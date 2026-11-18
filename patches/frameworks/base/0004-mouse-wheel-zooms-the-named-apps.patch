@@ -1,0 +1,414 @@
+View system: the mouse wheel zooms the apps named in a system property
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+Google Maps for Android has no use for a mouse wheel: over its map the wheel does nothing,
+with Ctrl held neither. Measured on the notebook and in the VM on 2026-11-18 (Google Maps
+26.45.01): the wheel's events reach the app's window (ACTION_SCROLL, source MOUSE) and the
+app returns them as not handled ("finishDispatchCycle ... handled=false" with
+log.tag.InputDispatcherDispatchCycle=DEBUG), over the map and over its panels alike. The
+zoom keys and plus and minus do nothing either. What the app understands is touch: a pinch
+with two fingers.
+
+So for the apps named in the system property debug.wheel_zoom.packages (package names with
+commas between them; the car products set it to Google Maps, device/local/products/
+aosp_car.mk) the view root turns the steps of the wheel into a pinch at the pointer. It
+happens inside the app's own process, in ViewRootImpl, the one place that every input
+event of a window passes: the system, the other apps and the input dispatcher see nothing
+of it. With the property empty or the app not named nothing changes.
+
+How the pinch is made, and why (SyntheticWheelZoomHandler; every point was measured with
+synthetic touch events injected into the VM's Google Maps, the zoom read from screenshots):
+
+- Only a wheel step that the views did not use becomes a pinch. "Not handled" is not enough
+  for that: a RecyclerView scrolls on the step and still reports it as not handled (the
+  menu list of Settings does). So the handler also looks whether any view scrolled during
+  the dispatch (AttachInfo.mViewScrollChanged), and for three seconds a place where a step
+  was used stays the list's, so that turning on at the end of a list does not start to
+  press on its rows.
+- Both fingers go down at the pointer, two pixels apart, and jump to their starting distance
+  with the first movement. Android gives a finger to the view under it when it goes down
+  and keeps it there; fingers that went down apart could land on a panel beside the map.
+  This way the view under the pointer gets both, and a pinch that crosses the app's side
+  panel zooms exactly like one in the open (measured).
+- Google Maps counts a pinch from the second movement after the fingers went down. The
+  second movement therefore repeats the starting distance; after that the zoom is exactly
+  the ratio of the distances (1.99 and 0.50 for a doubling and a halving). Without the
+  repeat the first step of every pinch is lost.
+- The gesture ends with ACTION_CANCEL, not with the fingers lifted. Lifted fingers add a
+  fling (2.06 instead of 1.78 for the same movement), and two fingers that barely moved are
+  a two-finger tap, which zooms out. A cancel leaves the zoom where it is and cannot click
+  anything in a panel either.
+- One notch is half a zoom level (debug.wheel_zoom.step, in hundredths of a level), covered
+  over a few frames, 35% of the rest per frame. The fingers move between 96 and 384 dp
+  apart, two zoom levels; a longer turn of the wheel is several pinches in a row. They
+  stay down for 150 ms after the last step, so that a turn of the wheel is one gesture.
+- A real press (mouse button or finger) cancels the pinch before the views get the press,
+  and no pinch starts while a button or finger is down.
+
+Known limits: a wheel step over a part of the app that neither scrolls nor is a map puts
+two fingers on that part for a moment (a row lights up; nothing is clicked), and a
+sideways list there moves with them. The touchpad's own gestures do not come this way
+(they arrive as touch events).
+
+diff --git a/core/java/android/view/ViewRootImpl.java b/core/java/android/view/ViewRootImpl.java
+index 62bd3e12b..50bcb2a13 100644
+--- a/core/java/android/view/ViewRootImpl.java
++++ b/core/java/android/view/ViewRootImpl.java
+@@ -8537,10 +8537,18 @@ public final class ViewRootImpl implements ViewParent,
+      * Delivers post-ime input events to the view hierarchy.
+      */
+     final class ViewPostImeInputStage extends InputStage {
++        private final SyntheticWheelZoomHandler mWheelZoom = new SyntheticWheelZoomHandler();
++
+         public ViewPostImeInputStage(InputStage next) {
+             super(next);
+         }
+ 
++        @Override
++        protected void onDetachedFromWindow() {
++            mWheelZoom.reset();
++            super.onDetachedFromWindow();
++        }
++
+         @Override
+         protected int onProcess(QueuedInputEvent q) {
+             if (q.mEvent instanceof KeyEvent) {
+@@ -8783,6 +8791,7 @@ public final class ViewRootImpl implements ViewParent,
+             if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                 mIsPressedGesture = false;
+             }
++            mWheelZoom.onPointerEvent(event);
+             boolean handled = false;
+             if (!disableHandwritingInitiatorForIme()
+                     || mWindowAttributes.type != TYPE_INPUT_METHOD) {
+@@ -8797,7 +8806,12 @@ public final class ViewRootImpl implements ViewParent,
+             mAttachInfo.mHandlingPointerEvent = true;
+             // If the event was fully handled by the handwriting initiator, then don't dispatch it
+             // to the view tree.
+-            handled = handled || mView.dispatchPointerEvent(event);
++            if (action == MotionEvent.ACTION_SCROLL
++                    && event.isFromSource(InputDevice.SOURCE_MOUSE)) {
++                handled = handled || mWheelZoom.dispatchWheel(event);
++            } else {
++                handled = handled || mView.dispatchPointerEvent(event);
++            }
+             maybeUpdatePointerIcon(event);
+             maybeUpdateTooltip(event);
+             mAttachInfo.mHandlingPointerEvent = false;
+@@ -9074,6 +9088,314 @@ public final class ViewRootImpl implements ViewParent,
+         }
+     }
+ 
++    /**
++     * Turns the steps of a mouse wheel into a two-finger pinch at the pointer, for the apps
++     * named in the system property debug.wheel_zoom.packages (package names with commas
++     * between them): maps apps that zoom on a pinch and have no use for the wheel. Not in
++     * AOSP: a change of this project.
++     *
++     * Only a step that the views neither handled nor scrolled on becomes a pinch. Both
++     * fingers go down at the pointer, so that they reach the view under it whatever lies to
++     * its sides, jump to their starting distance and move apart or together from there, a part
++     * of the remaining way per frame. The gesture ends with ACTION_CANCEL: no tap, no click
++     * and no fling can come of it. The property debug.wheel_zoom.step is the zoom of one notch
++     * in hundredths of a zoom level (50, the default, enlarges by the square root of two).
++     */
++    final class SyntheticWheelZoomHandler implements Runnable {
++        private static final String PROPERTY_PACKAGES = "debug.wheel_zoom.packages";
++        private static final String PROPERTY_STEP = "debug.wheel_zoom.step";
++        private static final int DEFAULT_STEP = 50;
++
++        // The fingers of a pinch that enlarges start this far apart (in dp) and end at four
++        // times that; one that reduces goes the other way. A longer zoom is several pinches.
++        private static final float NEAR_SPAN_DP = 96;
++        private static final float FAR_SPAN_DP = 384;
++        // How far apart the fingers go down, in pixels.
++        private static final float DOWN_SPAN = 2;
++        // The part of the remaining zoom that one frame covers, and its limits in zoom levels.
++        private static final float EASE = 0.35f;
++        private static final float MIN_LEVELS_PER_FRAME = 0.04f;
++        private static final float MAX_LEVELS_PER_FRAME = 0.5f;
++        // More than this is not kept waiting, however fast the wheel turns.
++        private static final float MAX_PENDING_LEVELS = 6;
++        // The fingers stay down this long after the last step, for the next one.
++        private static final long IDLE_MS = 150;
++        // A place where the views used the wheel stays theirs this long (a list at its end).
++        private static final long USED_MS = 3000;
++
++        // Google Maps (26.45) counts a pinch from the second movement after the fingers went
++        // down. So the first movement takes them to their starting distance and the second
++        // repeats it; measured, the zoom is then exactly the ratio of the distances.
++        private static final int PHASE_NONE = 0;      // no fingers down
++        private static final int PHASE_DOWN = 1;      // down at the pointer
++        private static final int PHASE_PLACED = 2;    // at the starting distance
++        private static final int PHASE_PINCH = 3;     // the app counts from here
++
++        private final MotionEvent.PointerProperties[] mProperties = {
++                new MotionEvent.PointerProperties(), new MotionEvent.PointerProperties() };
++        private final MotionEvent.PointerCoords[] mCoords = {
++                new MotionEvent.PointerCoords(), new MotionEvent.PointerCoords() };
++
++        private int mPhase = PHASE_NONE;
++        private boolean mScheduled;
++        // A pointer that is not ours is down (a mouse button, a finger).
++        private boolean mOtherPointerDown;
++        // The event of this handler that is on its way through the input stages.
++        private MotionEvent mOwnEvent;
++        private long mDownTime;
++        private long mLastStepTime;
++        // Zoom levels still to go; positive enlarges.
++        private float mPending;
++        private float mLevelsPerNotch;
++        // The distance of the fingers now, and the two ends of a pinch.
++        private float mSpan;
++        private float mNearSpan;
++        private float mFarSpan;
++        // Where the pinch is, in window coordinates, and how far the window is from the screen's
++        // origin; the same for the place of the last wheel step.
++        private float mX;
++        private float mY;
++        private float mRawOffsetX;
++        private float mRawOffsetY;
++        private float mStepX;
++        private float mStepY;
++        private float mStepRawOffsetX;
++        private float mStepRawOffsetY;
++        // Where and when the views last used a wheel step themselves.
++        private float mUsedX;
++        private float mUsedY;
++        private long mUsedTime = -USED_MS;
++
++        /**
++         * Gives a wheel step to the views, and to the pinch when they have no use for it.
++         * Returns whether the step was handled.
++         */
++        boolean dispatchWheel(MotionEvent event) {
++            final float x = event.getX();
++            final float y = event.getY() - mCurScrollY;
++            final float rawOffsetX = event.getRawX() - x;
++            final float rawOffsetY = event.getRawY() - y;
++            final float notches = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
++            final boolean buttons = event.getButtonState() != 0;
++
++            // A view that scrolls on the step need not say that it handled it (RecyclerView
++            // never does), so the scroll positions count as well.
++            final boolean scrolledBefore = mAttachInfo.mViewScrollChanged;
++            mAttachInfo.mViewScrollChanged = false;
++            final boolean handled = mView.dispatchPointerEvent(event);
++            boolean used = handled || mAttachInfo.mViewScrollChanged;
++            mAttachInfo.mViewScrollChanged |= scrolledBefore;
++
++            if (notches == 0 || !isEnabled()) {
++                return handled;
++            }
++            final long now = SystemClock.uptimeMillis();
++            final int slop = mViewConfiguration.getScaledTouchSlop();
++            if (used) {
++                mUsedX = x;
++                mUsedY = y;
++                mUsedTime = now;
++            } else if (now - mUsedTime < USED_MS && Math.abs(x - mUsedX) <= slop
++                    && Math.abs(y - mUsedY) <= slop) {
++                // The list under the pointer is at its end: the step is still the list's.
++                mUsedTime = now;
++                used = true;
++            }
++            if (used || buttons || mOtherPointerDown || mTranslator != null
++                    || mInputQueue != null) {
++                // Not a step for the map. A pinch in progress ends with the next frame.
++                mPending = 0;
++                mLastStepTime = now - IDLE_MS;
++                return handled;
++            }
++
++            if (mPhase == PHASE_NONE && mPending == 0) {
++                final int step = SystemProperties.getInt(PROPERTY_STEP, DEFAULT_STEP);
++                mLevelsPerNotch = Math.max(5, Math.min(200, step)) / 100f;
++            }
++            mStepX = x;
++            mStepY = y;
++            mStepRawOffsetX = rawOffsetX;
++            mStepRawOffsetY = rawOffsetY;
++            mPending = Math.max(-MAX_PENDING_LEVELS,
++                    Math.min(MAX_PENDING_LEVELS, mPending + notches * mLevelsPerNotch));
++            mLastStepTime = now;
++            schedule();
++            return true;
++        }
++
++        /** Sees every pointer event on its way to the views. */
++        void onPointerEvent(MotionEvent event) {
++            if (event == mOwnEvent || !event.isTouchEvent()) {
++                return;
++            }
++            final int action = event.getActionMasked();
++            if (action == MotionEvent.ACTION_DOWN) {
++                // A real press: the pinch must be gone before the views get it.
++                mOtherPointerDown = true;
++                mUsedTime = -USED_MS;
++                if (mPhase != PHASE_NONE && mView != null) {
++                    final MotionEvent cancel =
++                            obtain(MotionEvent.ACTION_CANCEL, 2, SystemClock.uptimeMillis());
++                    // What the early stage does to an event that comes through the queue.
++                    cancel.offsetLocation(0, mCurScrollY);
++                    mView.dispatchPointerEvent(cancel);
++                    cancel.recycle();
++                }
++                reset();
++            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                mOtherPointerDown = false;
++            }
++        }
++
++        /** Forgets the pinch without a word to the views. */
++        void reset() {
++            mPhase = PHASE_NONE;
++            mPending = 0;
++            if (mScheduled) {
++                mScheduled = false;
++                mChoreographer.removeCallbacks(Choreographer.CALLBACK_INPUT, this, null);
++            }
++        }
++
++        /** One frame of the pinch. */
++        @Override
++        public void run() {
++            mScheduled = false;
++            if (mView == null || !mAdded) {
++                reset();
++                return;
++            }
++            final long now = SystemClock.uptimeMillis();
++            switch (mPhase) {
++                case PHASE_NONE: {
++                    if (mPending == 0) {
++                        return;
++                    }
++                    final float density = mView.getResources().getDisplayMetrics().density;
++                    mNearSpan = NEAR_SPAN_DP * density;
++                    mFarSpan = FAR_SPAN_DP * density;
++                    mX = mStepX;
++                    mY = mStepY;
++                    mRawOffsetX = mStepRawOffsetX;
++                    mRawOffsetY = mStepRawOffsetY;
++                    mSpan = DOWN_SPAN;
++                    mDownTime = now;
++                    send(MotionEvent.ACTION_DOWN, 1, now);
++                    send(MotionEvent.ACTION_POINTER_DOWN
++                            | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT), 2, now);
++                    mPhase = PHASE_DOWN;
++                    break;
++                }
++                case PHASE_DOWN:
++                    mSpan = mPending < 0 ? mFarSpan : mNearSpan;
++                    send(MotionEvent.ACTION_MOVE, 2, now);
++                    mPhase = PHASE_PLACED;
++                    break;
++                case PHASE_PLACED:
++                    send(MotionEvent.ACTION_MOVE, 2, now);
++                    mPhase = PHASE_PINCH;
++                    break;
++                case PHASE_PINCH: {
++                    final int slop = mViewConfiguration.getScaledTouchSlop();
++                    if (Math.abs(mStepX - mX) > slop || Math.abs(mStepY - mY) > slop) {
++                        // The pointer has moved on: the rest of the zoom is about its new place.
++                        end(now);
++                        break;
++                    }
++                    if (mPending == 0) {
++                        if (now - mLastStepTime >= IDLE_MS) {
++                            end(now);
++                            return;
++                        }
++                        break;
++                    }
++                    final float part = Math.min(Math.abs(mPending), Math.max(MIN_LEVELS_PER_FRAME,
++                            Math.min(MAX_LEVELS_PER_FRAME, Math.abs(mPending) * EASE)));
++                    float levels = Math.copySign(part, mPending);
++                    float span = mSpan * (float) Math.pow(2, levels);
++                    boolean atEnd = false;
++                    if (span > mFarSpan || span < mNearSpan) {
++                        // No more room for the fingers: this pinch ends here, and the next one
++                        // takes the rest from the other end.
++                        span = Math.max(mNearSpan, Math.min(mFarSpan, span));
++                        levels = (float) (Math.log(span / mSpan) / Math.log(2));
++                        atEnd = true;
++                    }
++                    if (span != mSpan) {
++                        mSpan = span;
++                        mPending -= levels;
++                        if (Math.abs(mPending) < 0.001f) {
++                            mPending = 0;
++                        }
++                        send(MotionEvent.ACTION_MOVE, 2, now);
++                    }
++                    if (atEnd) {
++                        end(now);
++                    }
++                    break;
++                }
++            }
++            schedule();
++        }
++
++        private boolean isEnabled() {
++            final String packages = SystemProperties.get(PROPERTY_PACKAGES);
++            if (packages.isEmpty() || mBasePackageName == null) {
++                return false;
++            }
++            for (String name : packages.split(",")) {
++                if (mBasePackageName.equals(name.trim())) {
++                    return true;
++                }
++            }
++            return false;
++        }
++
++        private void schedule() {
++            if (!mScheduled) {
++                mScheduled = true;
++                mChoreographer.postCallback(Choreographer.CALLBACK_INPUT, this, null);
++            }
++        }
++
++        private void end(long now) {
++            send(MotionEvent.ACTION_CANCEL, 2, now);
++            mPhase = PHASE_NONE;
++        }
++
++        private void send(int action, int pointerCount, long now) {
++            final MotionEvent event = obtain(action, pointerCount, now);
++            mOwnEvent = event;
++            try {
++                // Through all input stages, like an event from the system; recycled there.
++                enqueueInputEvent(event, null, 0, true);
++            } finally {
++                mOwnEvent = null;
++            }
++        }
++
++        private MotionEvent obtain(int action, int pointerCount, long now) {
++            for (int i = 0; i < pointerCount; i++) {
++                mProperties[i].id = i;
++                mProperties[i].toolType = MotionEvent.TOOL_TYPE_FINGER;
++                mCoords[i].clear();
++                mCoords[i].x = mX + mRawOffsetX + (i == 0 ? -mSpan : mSpan) / 2;
++                mCoords[i].y = mY + mRawOffsetY;
++                mCoords[i].pressure = 1;
++                mCoords[i].size = 1;
++            }
++            final MotionEvent event = MotionEvent.obtain(mDownTime, now, action, pointerCount,
++                    mProperties, mCoords, 0 /* metaState */, 0 /* buttonState */,
++                    1 /* xPrecision */, 1 /* yPrecision */, KeyCharacterMap.VIRTUAL_KEYBOARD,
++                    0 /* edgeFlags */, InputDevice.SOURCE_TOUCHSCREEN, getDisplayId(),
++                    0 /* flags */);
++            // Made in screen coordinates, like a real touch; the views get window coordinates.
++            event.offsetLocation(-mRawOffsetX, -mRawOffsetY);
++            return event;
++        }
++    }
++
+     /**
+      * Creates dpad events from unhandled trackball movements.
+      */

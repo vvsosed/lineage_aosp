@@ -73,6 +73,15 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(foreach f,$(wildcard device/local/apps/google/microg-lib/x86_64/*.so),\
         $(f):$(TARGET_COPY_OUT_PRODUCT)/app/MicrogServicesPrebuilt/lib/x86_64/$(notdir $(f)))
+
+# The mouse wheel zooms the map. Google Maps has no use for a wheel, so for the apps named
+# here the framework turns the wheel's steps into a pinch at the pointer
+# (patches/frameworks/base/0004). More apps: package names with commas between them, 91
+# characters at most. debug.wheel_zoom.step is the zoom of one notch in hundredths of a zoom
+# level (50 without it). On a running system both can be changed with "setprop" (as root,
+# until the next restart); an empty list switches the zoom off.
+PRODUCT_PRODUCT_PROPERTIES += \
+    debug.wheel_zoom.packages=com.google.android.apps.maps
 endif
 
 # Broadcast radio HAL, AOSP's reference implementation (made-up stations). Without a radio
