@@ -33,6 +33,12 @@ TARGET_PREBUILT_KERNEL_USE := 6.18-tm1709
 # 2026-11-17: three attempts of the new slot, then GRUB returned to the old one.
 PRODUCT_COMPRESSED_APEX := false
 
+# Resource values of this device (overlay/): the screen timeout of a new data partition
+# and the lowest position of the brightness slider. Listed before the family's own
+# directories, which the inherited files add below: the first directory with a value wins.
+DEVICE_PACKAGE_OVERLAYS += \
+    device/xiaomi/tm1709/overlay
+
 $(call inherit-product, device/virt/virtio_x86_64/device.mk)
 
 TM1709_PATH := device/xiaomi/tm1709
@@ -57,6 +63,20 @@ PRODUCT_PACKAGES += \
 # for an SSD in the internal M.2 slot (configs/diskguard/diskguard.sh).
 PRODUCT_PACKAGES += \
     tm1709_diskguard
+
+# Screen brightness: the owner of the backlight device's files, so that the composer can
+# write them (configs/ueventd/ueventd.tm1709.rc, installed as ueventd.virtio.rc; the
+# SELinux rules are in sepolicy/vendor/hal_graphics_composer_default.te)
+PRODUCT_PACKAGES += \
+    tm1709_ueventd
+
+# Screen brightness: the lowest level the composer passes on to the panel. It turns
+# Android's level (0 to 1) into the backlight value 1 + 7499 x HLG(level), so level 0 is
+# value 1 of 7500, an unlit panel, and Android does send 0: for the dimmed state of a low
+# setting, and for the slider's lowest position (overlay/: setting 1). With this floor
+# level 0 is 504 of 7500. Read at every change: "su 0 setprop" tries another value.
+PRODUCT_VENDOR_PROPERTIES += \
+    vendor.hwc.drm.min_display_brightness=0.0015
 
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.

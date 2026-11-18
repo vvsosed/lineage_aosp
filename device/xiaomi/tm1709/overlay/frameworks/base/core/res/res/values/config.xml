@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  config_screenBrightnessSettingMinimum: the lowest position of the brightness slider, as
+  a setting from 1 to 255. The framework's 10 is level 0.035, which the composer turns
+  into 2,445 of the panel's 7,500 (it applies the HLG curve to the level): a third of the
+  range, too bright for a dark room. Setting 1 is level 0, and the composer's floor
+  (vendor.hwc.drm.min_display_brightness in device.mk) makes that 504 of 7,500. Without
+  that floor level 0 would be panel value 1, an unlit screen: the two belong together.
+-->
+<resources>
+    <integer name="config_screenBrightnessSettingMinimum">1</integer>
+</resources>

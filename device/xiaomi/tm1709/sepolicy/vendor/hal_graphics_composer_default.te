@@ -1,0 +1,15 @@
+# Screen brightness. Android has no lights service on this device family; the composer
+# (drm_hwcomposer) sets the brightness of a built-in panel itself: at its start it lists
+# /sys/class/backlight, and it then writes "brightness" and "bl_power" of the device it
+# found there. The family's policy lets the composer read the GPU's files in sysfs
+# (gpu_access) and labels that directory for a lights service only, so on the notebook the
+# composer was stopped at the first step ("Could not open the backlight sysfs node (13)",
+# avc: denied { read } ... name="backlight") and Android had nothing to set the brightness
+# with: the slider moved and the panel stayed at full brightness.
+#
+# The directory is vendor_sysfs_backlight. The device in it is a link (label sysfs, which
+# every domain may follow) to the panel's backlight below the Intel GPU,
+# /sys/devices/pci0000:00/0000:00:02.0/drm/card0/card0-eDP-1/intel_backlight, whose files
+# are sysfs_gpu. Who may write them as a user is in configs/ueventd/ueventd.tm1709.rc.
+allow hal_graphics_composer_default vendor_sysfs_backlight:dir r_dir_perms;
+allow hal_graphics_composer_default sysfs_gpu:file w_file_perms;

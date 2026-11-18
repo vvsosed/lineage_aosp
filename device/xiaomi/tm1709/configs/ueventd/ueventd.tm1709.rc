@@ -1,0 +1,10 @@
+# Installed as /vendor/etc/ueventd.virtio.rc: the family's /vendor/etc/ueventd.rc imports
+# ueventd.${ro.hardware}.rc, the notebook's ro.hardware is "virtio" like the VM's, and the
+# family ships no file of that name.
+
+# Screen brightness: the composer (user system) writes the panel's backlight device,
+# intel_backlight, whose files the kernel creates as root:root 0644. "brightness" is the
+# level, "bl_power" switches the backlight off and on with the screen.
+# The SELinux side is in sepolicy/vendor/hal_graphics_composer_default.te.
+/sys/class/backlight/*	brightness	0664	system	system
+/sys/class/backlight/*	bl_power	0664	system	system

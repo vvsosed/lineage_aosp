@@ -1,0 +1,6 @@
+prebuilt_etc {
+    name: "tm1709_ueventd",
+    src: "ueventd.tm1709.rc",
+    filename: "ueventd.virtio.rc",
+    vendor: true,
+}

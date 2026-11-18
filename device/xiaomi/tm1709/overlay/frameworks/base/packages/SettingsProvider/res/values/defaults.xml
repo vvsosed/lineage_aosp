@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Defaults of the settings database, used when a data partition is new.
+
+  def_screen_off_timeout: the device family sets -1 and means "never", but the power
+  manager takes the larger of the setting and config_minimumScreenOffTimeout, which is
+  10 seconds. The screen then stays on (stay on while plugged in, and on car builds a
+  wake lock of the car service), but in the "dimmed" state from 8 seconds after the last
+  input. Nobody saw that while nothing could set the panel's brightness. Since the
+  composer sets the backlight (sepolicy/vendor/hal_graphics_composer_default.te) the
+  dimmed state is visible: at most level 0.05, and the lowest level for a slider near its
+  bottom. The largest value there is, 24.8 days, is this device's "never".
+
+  A notebook that was set up with an older image keeps its stored -1: there the system
+  setting screen_off_timeout has to be put to 2147483647 once, with the "settings" command
+  over adb, for user 10 and on a car build for user 0 as well (README has the command).
+-->
+<resources>
+    <integer name="def_screen_off_timeout">2147483647</integer>
+</resources>
