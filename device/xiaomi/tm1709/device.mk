@@ -104,6 +104,19 @@ PRODUCT_PACKAGES += \
     Recorder \
     tm1709_recorder_default_permissions
 
+# Microphone gain (the Recorder's settings: built-in microphone boost and recording level).
+# An app sends AudioManager.setParameters("mainline_mic_level=24.75"); audioserver hands keys
+# it does not know to the service android.media.audio.IHalAdapterVendorExtension/default, here
+# audio/parameter_parser, which turns them into vendor parameters of the audio service; the
+# audio service (patches/hardware/mainline/common) writes the mixer and keeps the values in
+# persist.vendor.audio.mainline.mic_*_db. The property and the service go together: with the
+# property set, audioserver asks the service at every start and gives up after a few seconds
+# (it aborts and starts again), so without the service there would be no sound.
+PRODUCT_PACKAGES += \
+    tm1709_audio_parameters
+PRODUCT_SYSTEM_EXT_PROPERTIES += \
+    ro.audio.ihaladaptervendorextension_enabled=true
+
 # Firmware, installed to /vendor/firmware. The kernel asks ueventd for firmware
 # (dlkm_loader_mainline.rc sets force_sysfs_fallback), and ueventd looks there.
 #   Wi-Fi     rtw88/rtw8821c_fw.bin              (external/linux-firmware-mainline)

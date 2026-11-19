@@ -1,0 +1,37 @@
+//
+// The microphone gain controls of the Recorder's settings reach the audio service through
+// this service: AudioManager.setParameters / getParameters ("mainline_mic_level=24.75")
+// -> audioserver -> IHalAdapterVendorExtension (here) -> vendor parameters of the audio
+// service's "default" module (hardware/mainline/common, patched by this project).
+// Built on AOSP's example, frameworks/av/services/audioparameterparser.
+//
+
+cc_binary {
+    name: "tm1709_audio_parameters",
+    stem: "tm1709-audio-parameters",
+    system_ext_specific: true,
+    relative_install_path: "hw",
+    init_rc: ["tm1709-audio-parameters.rc"],
+    defaults: [
+        "latest_android_hardware_audio_core_ndk_shared",
+        // android.media.audio.common.Float, the value type of the vendor parameters
+        "latest_android_media_audio_common_types_ndk_shared",
+    ],
+    shared_libs: [
+        "av-audio-types-aidl-ndk",
+        "libbase",
+        "libbinder_ndk",
+        "libmedia_helper",
+        "libutils",
+    ],
+    srcs: [
+        "ParameterParser.cpp",
+        "main.cpp",
+    ],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-Wextra",
+        "-Wthread-safety",
+    ],
+}

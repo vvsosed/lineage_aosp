@@ -1,0 +1,559 @@
+Subject: [PATCH] audio: microphone gain as vendor parameters
+
+The notebook's Recorder offers a microphone boost and a recording level in its settings. An
+app sends them with AudioManager.setParameters ("mainline_mic_level=24.75"); audioserver
+hands keys it does not know to android.media.audio.IHalAdapterVendorExtension (this
+project's device/xiaomi/tm1709/audio/parameter_parser), which turns them into vendor
+parameters of this module:
+
+  mainline.mic_boost, mainline.mic_level                         get and set, dB
+  mainline.mic_boost_{min,max,step}, mainline.mic_level_{...}    get, dB
+
+all as android.media.audio.common.Float. ModuleMainline gives them to MicGain and every
+other id to Module, as before. MicGain writes simple mixer elements of the card with the
+built-in microphone (properties mic_gain.boost_control, default "Internal Mic Boost", and
+mic_gain.level_control, default "Capture"), in dB through alsa-lib, to the nearest step the
+chip has; an answer is the value the chip holds. The capture volume of an element is used:
+alsa-lib counts a volume without a direction ("Internal Mic Boost Volume") as capture too,
+and playback is only a fallback. A value that was set is kept in
+persist.vendor.audio.mainline.mic_boost_db / mic_level_db and applied again when the module
+starts, after the start-up initialisation of
+the mixer, which sets capture volumes to mixer.capture_percent and leaves boosts alone. With
+nothing kept the mixer stays as that initialisation leaves it. A control the card lacks is
+left out of an answer, and setting it fails.
+
+diff --git a/interfaces/audio/mainline/Android.bp b/interfaces/audio/mainline/Android.bp
+index b3b35f8..0b9af77 100644
+--- a/interfaces/audio/mainline/Android.bp
++++ b/interfaces/audio/mainline/Android.bp
+@@ -48,11 +48,13 @@ cc_binary {
+     srcs: [
+         "main.cpp",
+         "MainlineConfig.cpp",
++        "MicGain.cpp",
+         "ModuleMainline.cpp",
+         "Properties.cpp",
+         "alsa/AlsaCard.cpp",
+         "alsa/AlsaError.cpp",
+         "alsa/AlsaFormat.cpp",
++        "alsa/AlsaMicGain.cpp",
+         "alsa/AlsaMixer.cpp",
+         "alsa/AlsaPcm.cpp",
+         "passthrough/AlsaHdmiControl.cpp",
+diff --git a/interfaces/audio/mainline/ModuleMainline.cpp b/interfaces/audio/mainline/ModuleMainline.cpp
+index 72428bf..53ca4ed 100644
+--- a/interfaces/audio/mainline/ModuleMainline.cpp
++++ b/interfaces/audio/mainline/ModuleMainline.cpp
+@@ -113,7 +113,11 @@ ModuleMainline::ModuleMainline(std::unique_ptr<Configuration>&& config,
+       hbr_failures_(std::make_shared<passthrough::HbrFailures>()),
+       hdmi_control_factory_(MakeHdmiControlFactory(inventory_, hbr_failures_)),
+       forced_passthrough_formats_(ParseFormatList(properties.hdmi_passthrough_formats)),
+-      passthrough_port_id_(FindMixPort(routing::kPassthroughOutputMixPort)) {
++      passthrough_port_id_(FindMixPort(routing::kPassthroughOutputMixPort)),
++      mic_gain_(std::make_unique<MicGain>(*inventory_, properties_)) {
++    // After the mixer initialisation of DeviceInventory::Discover, which sets every capture
++    // volume to mixer.capture_percent: the values the user chose win.
++    mic_gain_->ApplyStored();
+     LOG(INFO) << __func__ << ": module ready";
+ }
+ 
+@@ -206,6 +210,41 @@ ndk::ScopedAStatus ModuleMainline::setMicMute(bool in_mute) {
+     return ndk::ScopedAStatus::ok();
+ }
+ 
++// The microphone gain ids go to MicGain, every other id to Module, which knows the aosp.*
++// debug ids and refuses the rest.
++ndk::ScopedAStatus ModuleMainline::getVendorParameters(const std::vector<std::string>& in_ids,
++                                                       std::vector<VendorParameter>* _aidl_return) {
++    std::vector<std::string> others;
++    for (const std::string& id : in_ids) {
++        if (!mic_gain_->Handles(id)) {
++            others.push_back(id);
++        } else if (std::optional<VendorParameter> p = mic_gain_->Get(id); p.has_value()) {
++            _aidl_return->push_back(std::move(*p));
++        }
++    }
++    if (others.empty()) return ndk::ScopedAStatus::ok();
++    return Module::getVendorParameters(others, _aidl_return);
++}
++
++ndk::ScopedAStatus ModuleMainline::setVendorParameters(
++        const std::vector<VendorParameter>& in_parameters, bool in_async) {
++    std::vector<VendorParameter> others;
++    bool failed = false;
++    for (const VendorParameter& p : in_parameters) {
++        if (!mic_gain_->Handles(p.id)) {
++            others.push_back(p);
++        } else if (!mic_gain_->Set(p)) {
++            failed = true;
++        }
++    }
++    if (!others.empty()) {
++        ndk::ScopedAStatus status = Module::setVendorParameters(others, in_async);
++        if (!status.isOk()) return status;
++    }
++    if (failed) return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
++    return ndk::ScopedAStatus::ok();
++}
++
+ ndk::ScopedAStatus ModuleMainline::getSupportedPlaybackRateFactors(
+         SupportedPlaybackRateFactors* /*_aidl_return*/) {
+     LOG(DEBUG) << __func__ << ": not supported";
+diff --git a/interfaces/audio/mainline/ModuleMainline.h b/interfaces/audio/mainline/ModuleMainline.h
+index 49a9f63..d434177 100644
+--- a/interfaces/audio/mainline/ModuleMainline.h
++++ b/interfaces/audio/mainline/ModuleMainline.h
+@@ -12,6 +12,7 @@
+ 
+ #include <core-impl/Module.h>
+ 
++#include "MicGain.h"
+ #include "Properties.h"
+ #include "passthrough/HdmiControl.h"
+ #include "passthrough/PassthroughSink.h"
+@@ -47,6 +48,10 @@ class ModuleMainline final : public Module {
+     ndk::ScopedAStatus setMasterVolume(float in_volume) override;
+     ndk::ScopedAStatus getMicMute(bool* _aidl_return) override;
+     ndk::ScopedAStatus setMicMute(bool in_mute) override;
++    ndk::ScopedAStatus getVendorParameters(const std::vector<std::string>& in_ids,
++                                           std::vector<VendorParameter>* _aidl_return) override;
++    ndk::ScopedAStatus setVendorParameters(const std::vector<VendorParameter>& in_parameters,
++                                           bool in_async) override;
+     ndk::ScopedAStatus getSupportedPlaybackRateFactors(
+             SupportedPlaybackRateFactors* _aidl_return) override;
+     ndk::ScopedAStatus setAudioPortConfig(
+@@ -111,6 +116,7 @@ class ModuleMainline final : public Module {
+     const std::vector<passthrough::EncodedFormat> forced_passthrough_formats_;
+     // 0 without the "hdmi passthrough" mix port.
+     const int32_t passthrough_port_id_;
++    const std::unique_ptr<MicGain> mic_gain_;
+ };
+ 
+ }  // namespace aidl::android::hardware::audio::core::mainline
+diff --git a/interfaces/audio/mainline/Properties.cpp b/interfaces/audio/mainline/Properties.cpp
+index dfeaba7..083449b 100644
+--- a/interfaces/audio/mainline/Properties.cpp
++++ b/interfaces/audio/mainline/Properties.cpp
+@@ -70,6 +70,10 @@ Properties Properties::Load() {
+             GetIntProperty(Key("mixer.playback_percent"), props.mixer_playback_percent));
+     props.mixer_capture_percent =
+             ClampPercent(GetIntProperty(Key("mixer.capture_percent"), props.mixer_capture_percent));
++    props.mic_gain_boost_control =
++            GetProperty(Key("mic_gain.boost_control"), props.mic_gain_boost_control);
++    props.mic_gain_level_control =
++            GetProperty(Key("mic_gain.level_control"), props.mic_gain_level_control);
+     props.latency_ms = std::clamp(GetIntProperty(Key("latency_ms"), props.latency_ms), 5, 500);
+     if (const int fast = GetIntProperty(Key("fast_latency_ms"), props.fast_latency_ms); fast > 0) {
+         props.fast_latency_ms = std::min(fast, 500);
+@@ -90,7 +94,9 @@ std::string Properties::ToString() const {
+        << " include_usb_cards=" << include_usb_cards << " null_mic=" << null_mic
+        << " ucm.enabled=" << ucm_enabled << " ucm.verb=\"" << ucm_verb << "\""
+        << " mixer.init=" << mixer_init << " mixer.playback_percent=" << mixer_playback_percent
+-       << " mixer.capture_percent=" << mixer_capture_percent << " latency_ms=" << latency_ms
++       << " mixer.capture_percent=" << mixer_capture_percent << " mic_gain.boost_control=\""
++       << mic_gain_boost_control << "\" mic_gain.level_control=\"" << mic_gain_level_control
++       << "\" latency_ms=" << latency_ms
+        << " fast_latency_ms=" << fast_latency_ms << " multichannel=" << multichannel
+        << " hdmi.passthrough=" << hdmi_passthrough << " hdmi.passthrough_formats=["
+        << ::android::base::Join(hdmi_passthrough_formats, ",")
+diff --git a/interfaces/audio/mainline/Properties.h b/interfaces/audio/mainline/Properties.h
+index b53cdb0..3eaa0f8 100644
+--- a/interfaces/audio/mainline/Properties.h
++++ b/interfaces/audio/mainline/Properties.h
+@@ -56,6 +56,11 @@ struct Properties {
+     int mixer_playback_percent = 100;
+     int mixer_capture_percent = 80;
+ 
++    // Simple mixer elements behind the vendor parameters mainline.mic_boost and
++    // mainline.mic_level (MicGain), on the card of the built-in microphone.
++    std::string mic_gain_boost_control = "Internal Mic Boost";
++    std::string mic_gain_level_control = "Capture";
++
+     // Nominal latency reported for PCM streams, also drives the stream buffer
+     // size negotiated with the framework.
+     int latency_ms = 20;
+diff --git a/interfaces/audio/mainline/MicGain.h b/interfaces/audio/mainline/MicGain.h
+new file mode 100644
+index 0000000..f48b6db
+--- /dev/null
++++ b/interfaces/audio/mainline/MicGain.h
+@@ -0,0 +1,55 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++
++#include <aidl/android/hardware/audio/core/VendorParameter.h>
++
++#include "Properties.h"
++#include "alsa/AlsaMicGain.h"
++#include "routing/DeviceInventory.h"
++
++namespace aidl::android::hardware::audio::core::mainline {
++
++// The built-in microphone's boost and recording level as vendor parameters, for apps that
++// set them through AudioManager.setParameters (a parameter parser, an
++// IHalAdapterVendorExtension, turns the text into these ids). Values are dB, as
++// android.media.audio.common.Float:
++//   mainline.mic_boost, mainline.mic_level                     get and set
++//   mainline.mic_boost_{min,max,step}, mainline.mic_level_{...}  get
++// The controls are simple mixer elements of the card that has the built-in microphone,
++// named by the properties mic_gain.boost_control and mic_gain.level_control. A value that
++// was set is kept in persist.vendor.audio.mainline.mic_{boost,level}_db and applied again
++// at the next start; with nothing kept the mixer stays as the start-up initialisation left
++// it. A parameter of a control the card lacks is left out of an answer, and setting it fails.
++class MicGain {
++  public:
++    MicGain(const routing::DeviceInventory& inventory, const Properties& properties);
++
++    void ApplyStored();
++    bool Handles(const std::string& id) const;
++    std::optional<VendorParameter> Get(const std::string& id) const;
++    bool Set(const VendorParameter& parameter);
++
++  private:
++    struct Control {
++        std::string id;        // "mainline.mic_level"
++        std::string property;  // "persist.vendor.audio.mainline.mic_level_db"
++        std::unique_ptr<alsa::MixerGainControl> mixer;  // null without a microphone card
++    };
++
++    const Control* Find(const std::string& id, std::string* part) const;
++    std::optional<float> Apply(const Control& control, float db, bool store);
++
++    mutable std::mutex lock_;
++    Control controls_[2];
++};
++
++}  // namespace aidl::android::hardware::audio::core::mainline
+diff --git a/interfaces/audio/mainline/MicGain.cpp b/interfaces/audio/mainline/MicGain.cpp
+new file mode 100644
+index 0000000..428febb
+--- /dev/null
++++ b/interfaces/audio/mainline/MicGain.cpp
+@@ -0,0 +1,140 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "MainlineAudio_MicGain"
++
++#include "MicGain.h"
++
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++
++#include <aidl/android/media/audio/common/Float.h>
++#include <android-base/logging.h>
++#include <android-base/properties.h>
++
++namespace aidl::android::hardware::audio::core::mainline {
++
++using ::aidl::android::media::audio::common::Float;
++
++namespace {
++
++constexpr char kPropertyPrefix[] = "persist.vendor.audio.mainline.";
++
++// At most two decimals, without trailing zeros, as the parameter parser writes them.
++std::string FormatDb(float db) {
++    char text[32];
++    snprintf(text, sizeof(text), "%.2f", db);
++    std::string s(text);
++    s.erase(s.find_last_not_of('0') + 1);
++    if (!s.empty() && s.back() == '.') s.pop_back();
++    if (s == "-0") s = "0";
++    return s;
++}
++
++int MicrophoneCard(const routing::DeviceInventory& inventory) {
++    for (const routing::Endpoint& e : inventory.endpoints()) {
++        if (e.role == routing::DeviceRole::kMic &&
++            e.backend == routing::Endpoint::Backend::kAlsa && e.card >= 0) {
++            return e.card;
++        }
++    }
++    return -1;
++}
++
++}  // namespace
++
++MicGain::MicGain(const routing::DeviceInventory& inventory, const Properties& properties) {
++    const int card = MicrophoneCard(inventory);
++    const std::string names[] = {properties.mic_gain_boost_control,
++                                 properties.mic_gain_level_control};
++    const char* ids[] = {"mainline.mic_boost", "mainline.mic_level"};
++    for (int i = 0; i < 2; ++i) {
++        controls_[i].id = ids[i];
++        controls_[i].property = std::string(kPropertyPrefix) + (i == 0 ? "mic_boost_db" : "mic_level_db");
++        if (card >= 0) {
++            controls_[i].mixer = std::make_unique<alsa::MixerGainControl>(card, names[i]);
++        }
++    }
++    LOG(INFO) << __func__ << ": microphone card " << card << ", boost '" << names[0]
++              << "', level '" << names[1] << "'";
++}
++
++const MicGain::Control* MicGain::Find(const std::string& id, std::string* part) const {
++    for (const Control& c : controls_) {
++        if (id.rfind(c.id, 0) != 0) continue;
++        const std::string rest = id.substr(c.id.size());
++        if (rest.empty() || rest == "_min" || rest == "_max" || rest == "_step") {
++            *part = rest;
++            return &c;
++        }
++    }
++    return nullptr;
++}
++
++bool MicGain::Handles(const std::string& id) const {
++    std::string part;
++    return Find(id, &part) != nullptr;
++}
++
++std::optional<VendorParameter> MicGain::Get(const std::string& id) const {
++    std::lock_guard l(lock_);
++    std::string part;
++    const Control* c = Find(id, &part);
++    if (c == nullptr || c->mixer == nullptr) return std::nullopt;
++    std::optional<float> value;
++    if (part.empty()) {
++        value = c->mixer->Get();
++    } else if (const std::optional<alsa::GainRange> range = c->mixer->Range(); range.has_value()) {
++        value = part == "_min" ? range->min_db : part == "_max" ? range->max_db : range->step_db;
++    }
++    if (!value.has_value()) return std::nullopt;
++    VendorParameter parameter{.id = id};
++    parameter.ext.setParcelable(Float{*value});
++    return parameter;
++}
++
++std::optional<float> MicGain::Apply(const Control& control, float db, bool store) {
++    if (control.mixer == nullptr) return std::nullopt;
++    const std::optional<float> applied = control.mixer->Set(db);
++    if (!applied.has_value()) return std::nullopt;
++    LOG(INFO) << "mic gain: '" << control.mixer->element() << "' asked " << db << " dB, set "
++              << *applied << " dB";
++    if (store && !::android::base::SetProperty(control.property, FormatDb(*applied))) {
++        LOG(WARNING) << "mic gain: cannot store " << control.property;
++    }
++    return applied;
++}
++
++bool MicGain::Set(const VendorParameter& parameter) {
++    std::lock_guard l(lock_);
++    std::string part;
++    const Control* c = Find(parameter.id, &part);
++    if (c == nullptr || !part.empty()) return false;  // ranges are read-only
++    std::optional<Float> value;
++    if (parameter.ext.getParcelable(&value) != STATUS_OK || !value.has_value() ||
++        !std::isfinite(value->value)) {
++        LOG(ERROR) << "mic gain: no usable value for \"" << parameter.id << "\"";
++        return false;
++    }
++    return Apply(*c, value->value, true).has_value();
++}
++
++void MicGain::ApplyStored() {
++    std::lock_guard l(lock_);
++    for (const Control& c : controls_) {
++        const std::string text = ::android::base::GetProperty(c.property, "");
++        if (text.empty()) continue;
++        char* end = nullptr;
++        const float db = strtof(text.c_str(), &end);
++        if (end == nullptr || *end != '\0' || !std::isfinite(db)) {
++            LOG(WARNING) << "mic gain: ignoring " << c.property << "=" << text;
++            continue;
++        }
++        Apply(c, db, false);
++    }
++}
++
++}  // namespace aidl::android::hardware::audio::core::mainline
+diff --git a/interfaces/audio/mainline/alsa/AlsaMicGain.h b/interfaces/audio/mainline/alsa/AlsaMicGain.h
+new file mode 100644
+index 0000000..f5fce58
+--- /dev/null
++++ b/interfaces/audio/mainline/alsa/AlsaMicGain.h
+@@ -0,0 +1,43 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#pragma once
++
++#include <optional>
++#include <string>
++
++namespace aidl::android::hardware::audio::core::mainline::alsa {
++
++// Gain range of a mixer element in dB. `step_db` is the dB range divided by the number of
++// raw steps in it.
++struct GainRange {
++    float min_db = 0;
++    float max_db = 0;
++    float step_db = 0;
++};
++
++// One volume element of a card's simple mixer ("Capture", "Internal Mic Boost"), read and
++// written in dB through its capture volume; alsa-lib counts a volume without a direction
++// ("Internal Mic Boost Volume") as capture too. Playback is a fallback. Raw values whose dB is
++// "mute" are not part of the range. The mixer is opened for each call. A missing element
++// gives nullopt everywhere.
++class MixerGainControl {
++  public:
++    MixerGainControl(int card, std::string element);
++
++    const std::string& element() const { return element_; }
++
++    std::optional<GainRange> Range() const;
++    std::optional<float> Get() const;
++    // Clamps `db` to the range, writes the raw value whose dB is nearest (the lower one on a
++    // tie) to every channel, and returns the dB of that value.
++    std::optional<float> Set(float db);
++
++  private:
++    const int card_;
++    const std::string element_;
++};
++
++}  // namespace aidl::android::hardware::audio::core::mainline::alsa
+diff --git a/interfaces/audio/mainline/alsa/AlsaMicGain.cpp b/interfaces/audio/mainline/alsa/AlsaMicGain.cpp
+new file mode 100644
+index 0000000..6b40ce3
+--- /dev/null
++++ b/interfaces/audio/mainline/alsa/AlsaMicGain.cpp
+@@ -0,0 +1,123 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "MainlineAudio_MicGain"
++
++#include "alsa/AlsaMicGain.h"
++
++#include <cmath>
++#include <vector>
++
++#include <alsa/asoundlib.h>
++#include <android-base/logging.h>
++
++#include "alsa/AlsaError.h"
++
++namespace aidl::android::hardware::audio::core::mainline::alsa {
++
++namespace {
++
++// dB values below this are alsa-lib's "mute" (SND_CTL_TLV_DB_GAIN_MUTE, -9999999 in 1/100 dB).
++constexpr long kMuteCentiDb = -9999000;
++
++struct Step {
++    long raw;
++    float db;
++};
++
++// The element with its steps, opened for one call.
++struct Opened {
++    MixerHandle mixer;
++    snd_mixer_elem_t* elem = nullptr;
++    bool capture = false;  // capture volume (also a directionless one), else playback
++    std::vector<Step> steps;  // ascending raw values, mute excluded
++};
++
++std::optional<Opened> Open(int card, const std::string& element) {
++    snd_mixer_t* raw = nullptr;
++    if (snd_mixer_open(&raw, 0) < 0) return std::nullopt;
++    Opened o{.mixer = MixerHandle(raw)};
++    const std::string name = "hw:" + std::to_string(card);
++    if (snd_mixer_attach(raw, name.c_str()) < 0 ||
++        snd_mixer_selem_register(raw, nullptr, nullptr) < 0 || snd_mixer_load(raw) < 0) {
++        LOG(WARNING) << __func__ << ": cannot open the mixer of " << name;
++        return std::nullopt;
++    }
++    snd_mixer_selem_id_t* sid = nullptr;
++    snd_mixer_selem_id_alloca(&sid);
++    snd_mixer_selem_id_set_index(sid, 0);
++    snd_mixer_selem_id_set_name(sid, element.c_str());
++    o.elem = snd_mixer_find_selem(raw, sid);
++    if (o.elem == nullptr) return std::nullopt;
++    if (snd_mixer_selem_has_capture_volume(o.elem)) {
++        o.capture = true;
++    } else if (!snd_mixer_selem_has_common_volume(o.elem) &&
++               !snd_mixer_selem_has_playback_volume(o.elem)) {
++        return std::nullopt;
++    }
++    long min = 0, max = 0;
++    const int err = o.capture ? snd_mixer_selem_get_capture_volume_range(o.elem, &min, &max)
++                              : snd_mixer_selem_get_playback_volume_range(o.elem, &min, &max);
++    if (err < 0 || max <= min) return std::nullopt;
++    for (long v = min; v <= max; ++v) {
++        long centi_db = 0;
++        const int e = o.capture ? snd_mixer_selem_ask_capture_vol_dB(o.elem, v, &centi_db)
++                                : snd_mixer_selem_ask_playback_vol_dB(o.elem, v, &centi_db);
++        if (e < 0) return std::nullopt;  // no dB information
++        if (centi_db <= kMuteCentiDb) continue;
++        o.steps.push_back({v, centi_db / 100.0f});
++    }
++    if (o.steps.size() < 2) return std::nullopt;
++    return o;
++}
++
++}  // namespace
++
++MixerGainControl::MixerGainControl(int card, std::string element)
++    : card_(card), element_(std::move(element)) {}
++
++std::optional<GainRange> MixerGainControl::Range() const {
++    const std::optional<Opened> o = Open(card_, element_);
++    if (!o.has_value()) return std::nullopt;
++    const Step& first = o->steps.front();
++    const Step& last = o->steps.back();
++    return GainRange{.min_db = first.db,
++                     .max_db = last.db,
++                     .step_db = (last.db - first.db) / static_cast<float>(last.raw - first.raw)};
++}
++
++std::optional<float> MixerGainControl::Get() const {
++    const std::optional<Opened> o = Open(card_, element_);
++    if (!o.has_value()) return std::nullopt;
++    long raw = 0;
++    const int err =
++            o->capture ? snd_mixer_selem_get_capture_volume(o->elem, SND_MIXER_SCHN_FRONT_LEFT, &raw)
++                       : snd_mixer_selem_get_playback_volume(o->elem, SND_MIXER_SCHN_FRONT_LEFT,
++                                                             &raw);
++    if (err < 0) return std::nullopt;
++    for (const Step& s : o->steps) {
++        if (s.raw == raw) return s.db;
++    }
++    return o->steps.front().db;  // a muted raw value: the bottom of the range
++}
++
++std::optional<float> MixerGainControl::Set(float db) {
++    const std::optional<Opened> o = Open(card_, element_);
++    if (!o.has_value()) return std::nullopt;
++    const Step* best = &o->steps.front();
++    for (const Step& s : o->steps) {
++        if (std::fabs(s.db - db) < std::fabs(best->db - db)) best = &s;
++    }
++    const int err = o->capture ? snd_mixer_selem_set_capture_volume_all(o->elem, best->raw)
++                               : snd_mixer_selem_set_playback_volume_all(o->elem, best->raw);
++    if (err < 0) {
++        LOG(WARNING) << __func__ << ": '" << element_ << "' raw " << best->raw << ": "
++                     << ErrorString(err);
++        return std::nullopt;
++    }
++    return best->db;
++}
++
++}  // namespace aidl::android::hardware::audio::core::mainline::alsa

@@ -1,0 +1,7 @@
+# audioserver asks this service at every start (ro.audio.ihaladaptervendorextension_enabled),
+# with a time limit of a few seconds: it must start with the HALs, before audioserver
+# (class core), and init restarts it when it dies.
+service tm1709_audio_parameters /system_ext/bin/hw/tm1709-audio-parameters
+    class hal
+    user audioserver
+    group audio media

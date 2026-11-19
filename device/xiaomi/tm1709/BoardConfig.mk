@@ -46,3 +46,8 @@ BOARD_KERNEL_CMDLINE += \
 # SELinux
 BOARD_VENDOR_SEPOLICY_DIRS += \
     $(TM1709_PATH)/sepolicy/vendor
+
+# SELinux of this device's system_ext programs: the parameter parser of the microphone gain
+# controls (audio/parameter_parser)
+SYSTEM_EXT_PRIVATE_SEPOLICY_DIRS += \
+    $(TM1709_PATH)/sepolicy/system_ext/private

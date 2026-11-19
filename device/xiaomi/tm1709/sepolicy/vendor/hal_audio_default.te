@@ -1,0 +1,2 @@
+# The audio service keeps the microphone gain the user chose (property.te)
+set_prop(hal_audio_default, vendor_audio_mic_gain_prop)

@@ -1,0 +1,3 @@
+# The microphone gain values that the audio service keeps across restarts
+# (persist.vendor.audio.mainline.mic_boost_db, mic_level_db; patches/hardware/mainline/common)
+vendor_internal_prop(vendor_audio_mic_gain_prop)

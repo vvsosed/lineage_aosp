@@ -1,0 +1,13 @@
+# The parameter parser of the microphone gain controls (audio/parameter_parser): registers
+# android.media.audio.IHalAdapterVendorExtension/default, which audioserver calls.
+type tm1709_audio_parameters, domain, coredomain;
+type tm1709_audio_parameters_exec, system_file_type, exec_type, file_type;
+init_daemon_domain(tm1709_audio_parameters)
+
+type tm1709_audio_parameters_service, service_manager_type;
+
+binder_use(tm1709_audio_parameters)
+add_service(tm1709_audio_parameters, tm1709_audio_parameters_service)
+
+allow audioserver tm1709_audio_parameters_service:service_manager find;
+binder_call(audioserver, tm1709_audio_parameters)

@@ -1,0 +1,2 @@
+persist.vendor.audio.mainline.mic_boost_db    u:object_r:vendor_audio_mic_gain_prop:s0 exact string
+persist.vendor.audio.mainline.mic_level_db    u:object_r:vendor_audio_mic_gain_prop:s0 exact string
