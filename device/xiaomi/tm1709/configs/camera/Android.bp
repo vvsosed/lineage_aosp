@@ -1,0 +1,8 @@
+// Runtime permissions that the camera app (Aperture) holds from its first start.
+prebuilt_etc {
+    name: "tm1709_aperture_default_permissions",
+    src: "default-permissions.xml",
+    filename: "tm1709-aperture.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}

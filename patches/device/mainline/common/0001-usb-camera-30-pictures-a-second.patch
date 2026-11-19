@@ -1,0 +1,50 @@
+Camera service for USB cameras: 30 pictures a second at every size up to 1920x1080
+
+Applies to device/mainline/common of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+AOSP's service for USB cameras (android.hardware.camera.provider-V1-external-service) reads
+/vendor/etc/external_camera_config.xml. Its FpsList says how many pictures a second a
+picture size may be offered at: a size gets the bound of the first row that is at least as
+large, a rate above the bound is not offered, and a size larger than the last row is not
+offered at all. The family installs AOSP's example of that file, which allows 30 a second
+up to 640x480, 15 up to 1280x720 and 10 up to 1920x1080. Those numbers are for small
+boards: the service takes the camera's Motion-JPEG pictures and unpacks them on the
+processor.
+
+The webcam of the Xiaomi Mi Laptop 15.6 (05c8:03c9) sends 1280x720 at 30 a second, and its
+processor unpacks that without effort, so with the example the camera's best mode ran at
+half its rate. The change: one row, 30 a second up to 1920x1080 (the larger size is for a
+camera plugged into a USB port).
+
+Why a patch and not a file of the device: the family lets a device leave the example out
+(TARGET_EXTERNAL_CAMERA_PROVIDER_HAL_USE_EXAMPLE_CONFIG := false), but a second module that
+installs the same path stops the build even then ("overriding commands for target
+.../vendor/etc/external_camera_config.xml": the build writes an install rule for every
+module of the tree, whether the product has it or not), and the service reads no other
+path. No other device of this project switches the service on.
+
+One row, not three rows with the same rate: the file's own comment asks for decreasing
+rates. The service's check of that (ExternalCameraConfig::updateFpsList) compares each row
+with a fixed first value and not with the row before, so equal rates pass today; one row
+passes either way.
+
+diff --git a/optional/external-camera-provider-hal_default-aidl/external_camera_config.xml b/optional/external-camera-provider-hal_default-aidl/external_camera_config.xml
+index 991ff40..fec7d81 100644
+--- a/optional/external-camera-provider-hal_default-aidl/external_camera_config.xml
++++ b/optional/external-camera-provider-hal_default-aidl/external_camera_config.xml
+@@ -19,9 +19,11 @@
+             fps (as minimum frame duration) up to the fpsBound value. -->
+         <FpsList>
+             <!-- width/height must be increasing, fpsBound must be decreasing-->
+-            <Limit width="640" height="480" fpsBound="30.0"/>
+-            <Limit width="1280" height="720" fpsBound="15.0"/>
+-            <Limit width="1920" height="1080" fpsBound="10.0"/>
++            <!-- One row: up to 30 pictures a second at every size up to 1920x1080.
++                 AOSP's example had 30 up to 640x480, 15 up to 1280x720 and 10 up to
++                 1920x1080, for boards on which unpacking the camera's Motion-JPEG
++                 pictures is slow. -->
++            <Limit width="1920" height="1080" fpsBound="30.0"/>
+             <!-- image size larger than the last entry will not be supported-->
+         </FpsList>
+     </Device>

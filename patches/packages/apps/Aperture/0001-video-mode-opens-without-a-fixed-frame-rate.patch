@@ -1,0 +1,55 @@
+Aperture: the video mode opens for a camera that offers no fixed frame rate
+
+Applies to packages/apps/Aperture of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+A tap on VIDEO closed the camera app at once with a USB camera:
+
+    java.lang.IllegalArgumentException: Video frame rate not supported with the requested
+            video quality
+        at org.lineageos.aperture.CameraActivity$loadData$2$1.invokeSuspend
+        ...
+        at org.lineageos.aperture.viewmodels.CameraViewModel.setCameraMode
+
+The app offers the frame rates 24, 30, 60 and 120 and takes, of the ranges a camera
+reports (CameraInfo.supportedFrameRateRanges), only the fixed ones, where the lowest and
+the highest rate are equal (models/Camera.kt, FrameRate.fromRange). AOSP's service for USB
+cameras (hardware/interfaces/camera/device/default/ExternalCameraDevice.cpp,
+calculateMinFps) reports one range per rate of the camera, from half of it up to it: 15-30
+for a webcam with 30 pictures a second ("webcams often have close to 2x fps error and
+cannot support fixed fps range"). So the app's list is empty for every such camera.
+
+The app has a value for that: no frame rate. The view model chooses it when the list is
+empty (supportedFrameRates.firstOrNull()), the button of the top row then says "AUTO FPS",
+and the capture request gets no frame rate (setFrameRate(null)), so the camera's own range
+applies. Only this one check, made when the camera is bound, treated "no frame rate" as a
+rate that is missing from the list. On a phone the list is never empty, so it never
+showed.
+
+The change: the check applies to a chosen rate only.
+
+Reproduced in the VM on 2026-11-19 with the test camera of
+~/aosp/logs/camera-2026-11-19/tools/vcam.py (four Motion-JPEG sizes at 30 pictures a
+second, as the notebook's webcam has): "dumpsys media.camera" shows
+android.control.aeAvailableTargetFpsRanges [15 30].
+
+diff --git a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+index 9d51ad1..5d91e22 100644
+--- a/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
++++ b/app/src/main/java/org/lineageos/aperture/CameraActivity.kt
+@@ -1547,10 +1547,12 @@ open class CameraActivity : AppCompatActivity(R.layout.activity_camera) {
+                     cameraConfiguration.videoQuality
+                 ] ?: error("Video quality not supported by the camera")
+ 
++                // No frame rate ("AUTO FPS") is what the view model chooses for a camera
++                // that offers no fixed one, a USB camera for example: it is a valid choice.
+                 require(
+-                    videoQualityInfo.supportedFrameRates.contains(
+-                        cameraConfiguration.videoFrameRate
+-                    )
++                    cameraConfiguration.videoFrameRate?.let {
++                        videoQualityInfo.supportedFrameRates.contains(it)
++                    } ?: true
+                 ) {
+                     "Video frame rate not supported with the requested video quality"
+                 }

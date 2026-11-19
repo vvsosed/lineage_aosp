@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Runtime permissions of LineageOS's camera app Aperture (org.lineageos.aperture), granted
+    at the first start for every user (installed as
+    /product/etc/default-permissions/tm1709-aperture.xml). None is fixed: each can be taken
+    away again in Settings.
+    The app asks for the camera and the microphone together when it starts (the microphone
+    is for the sound of a video) and shows nothing without them. The location, for tagging
+    pictures with a place, is left for the app to ask.
+-->
+<exceptions>
+    <exception package="org.lineageos.aperture">
+        <permission name="android.permission.CAMERA" fixed="false"/>
+        <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
+    </exception>
+</exceptions>

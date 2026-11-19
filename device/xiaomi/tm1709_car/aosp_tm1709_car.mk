@@ -11,6 +11,14 @@
 # Has to be the first line; device/local/products/aosp_car.mk explains why.
 PRODUCT_IS_AUTOMOTIVE := true
 
+# Android's camera service, for the notebook's webcam (device/xiaomi/tm1709/device.mk has
+# the camera's own service). AOSP's car product switches it off unless this is set
+# (packages/services/Car/car_product/build/car_generic_system.mk): it sets
+# config.disable_cameraservice=true, with which no app gets a camera whatever the
+# hardware, and installs HideCameraApps, a package that only keeps camera apps out of the
+# image. Set here, before the inherit lines, because that file is read after this one.
+ENABLE_CAMERA_SERVICE := true
+
 $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 
 # Android Automotive, in place of full_base.mk

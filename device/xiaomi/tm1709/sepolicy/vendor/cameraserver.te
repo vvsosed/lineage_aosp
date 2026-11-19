@@ -1,0 +1,15 @@
+# Camera. Android's camera server works on the picture buffers itself, through the graphics
+# allocator's library (minigbm), which is loaded into every process that does so. At its
+# start in a process that library reads its settings, the properties vendor.minigbm.*
+# (which graphics device to use, and a few switches). The family's policy lets every other
+# such process read them (device/mainline/common/sepolicy/vendor/minigbm: apps, the system
+# server, the codecs, the display service, the service of the camera hardware) and has no
+# line for the camera server, because no device of the family had a camera:
+#
+#     avc: denied { read } for comm="binder:617_2" name="u:object_r:vendor_minigbm_prop:s0"
+#         scontext=u:r:cameraserver:s0 tcontext=u:object_r:vendor_minigbm_prop:s0
+#
+# five times at the first use of a camera, once per setting. Nothing sets those properties
+# today, so a refused read and an allowed one give the same answer; with a setting made
+# later, the camera server alone would not have seen it.
+get_prop(cameraserver, vendor_minigbm_prop)

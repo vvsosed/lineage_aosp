@@ -43,6 +43,20 @@ PRODUCT_COMPRESSED_APEX := false
 # this service reports "no battery, level 0", and Android does not shut down for that.
 TARGET_HEALTH_HAL := default-aidl
 
+# Camera: the built-in webcam (XiaoMi USB 2.0 Webcam, 05c8:03c9, a USB video class device
+# on the internal USB bus; the kernel has it as /dev/video0). The family carries AOSP's
+# service for USB cameras as an option (device/mainline/common/optional/
+# external-camera-provider-hal_default-aidl, with its SELinux rules and the owner of
+# /dev/video*), switched on by this variable, which options.mk reads; no device of the tree
+# sets it, so until 2026-11-19 Android had no camera service to ask. The service takes
+# Motion-JPEG only, which the webcam has up to 1280x720 at 30 pictures a second, and
+# reports every camera as "external" (not front or back). Its settings file is the
+# family's example, /vendor/etc/external_camera_config.xml, which
+# patches/device/mainline/common/0001 changes to allow 30 pictures a second at 1280x720
+# (a file of this device at that path stops the build; the patch says why).
+# A car product also needs ENABLE_CAMERA_SERVICE (device/xiaomi/tm1709_car).
+TARGET_SUPPORTS_EXTERNAL_CAMERAS := true
+
 # Resource values of this device (overlay/): the screen timeout of a new data partition
 # and the lowest position of the brightness slider. Listed before the family's own
 # directories, which the inherited files add below: the first directory with a value wins.
@@ -103,6 +117,14 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PACKAGES += \
     Recorder \
     tm1709_recorder_default_permissions
+
+# Camera app: LineageOS's Aperture (packages/apps/Aperture, org.lineageos.aperture), which
+# shows external cameras and needs none of LineageOS's services. It holds the camera and
+# microphone permissions from its first start (configs/camera/default-permissions.xml);
+# it asks for the location itself, for tagging pictures with a place.
+PRODUCT_PACKAGES += \
+    Aperture \
+    tm1709_aperture_default_permissions
 
 # Microphone gain (the Recorder's settings: built-in microphone boost and recording level).
 # An app sends AudioManager.setParameters("mainline_mic_level=24.75"); audioserver hands keys
