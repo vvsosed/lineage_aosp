@@ -1,0 +1,13 @@
+// Android's own directories for the Files app; rootfiles.cpp explains.
+cc_binary {
+    name: "tm1709-rootfiles",
+    vendor: true,
+    srcs: ["rootfiles.cpp"],
+    static_libs: ["libfuse"],
+    cflags: [
+        "-Wall",
+        "-Werror",
+        "-D_FILE_OFFSET_BITS=64",
+    ],
+    init_rc: ["tm1709-rootfiles.rc"],
+}

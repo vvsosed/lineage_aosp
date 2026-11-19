@@ -1,0 +1,134 @@
+Files app: one more storage, "Android system", and a plain name for an internal hard disk
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The Files app shows what its storage provider (packages/ExternalStorageProvider,
+com.android.externalstorage) offers: one storage per volume that vold has mounted. The user
+on 2026-11-19: "Lets make Android's own folders read-write if possible. The internal 1 TB
+disk has ntfs filesystem. can you make it read-write?"
+
+1. Android's own directories. An app cannot read most of "/" (other users' files, and
+   SELinux labels that no app may touch), so the device runs a root service that shows "/"
+   once more as a FUSE mount with the label of shared storage, served for this provider
+   only (device/xiaomi/tm1709/rootfiles in the project; its source says what is shown and
+   what is left out). The provider adds one storage for the path that the property
+   debug.externalstorage.system_view names, with the id "android-system" and the title
+   "Android system". A product without the property has no such storage. Everything else
+   is the provider's ordinary code for a directory tree: document ids are
+   "android-system:PATH". No search in it (a search walks the whole tree) and no eject.
+   The storage is listed whether or not the service runs; without it the storage is empty.
+   Two of the provider's questions about a document are answered at once for this storage,
+   because the code behind them reads the document's path as a path below the directory
+   the process runs in, which is "/": for "android-system:metadata" it would look at the
+   real /metadata, which an app may not (one SELinux refusal per entry of every listing).
+   Nothing is hidden there (shouldHideDocument), and no directory there can be handed to
+   another app as a whole (shouldBlockDirectoryFromTree; a single file can, as anywhere).
+
+2. vold calls every disk that is not an SD card a USB drive, an internal SATA disk
+   included, and the title of a volume without a label is then "ATA USB drive" (the SCSI
+   vendor string of every SATA disk). A volume without a label on a disk whose path in
+   /sys goes through an "ata" port is called "Hard disk". A volume label is shown as
+   before.
+
+diff --git a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+index 4a09a17e6..871ee5ac7 100644
+--- a/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
++++ b/packages/ExternalStorageProvider/src/com/android/externalstorage/ExternalStorageProvider.java
+@@ -37,6 +37,7 @@ import android.os.Binder;
+ import android.os.Bundle;
+ import android.os.CancellationSignal;
+ import android.os.Environment;
++import android.os.SystemProperties;
+ import android.os.UserHandle;
+ import android.os.UserManager;
+ import android.os.storage.DiskInfo;
+@@ -150,6 +151,12 @@ public class ExternalStorageProvider extends FileSystemProvider {
+     private static final String ROOT_ID_PRIMARY_EMULATED =
+             DocumentsContract.EXTERNAL_STORAGE_PRIMARY_EMULATED_ROOT_ID;
+ 
++    // One more storage, "Android system": the device's own directories, which a root
++    // service of the device shows once more at the path this property names (and which
++    // this app can read and write there). No property, no such storage.
++    private static final String ROOT_ID_SYSTEM_VIEW = "android-system";
++    private static final String PROP_SYSTEM_VIEW = "debug.externalstorage.system_view";
++
+     private static final String GET_DOCUMENT_URI_CALL = "get_document_uri";
+     private static final String GET_MEDIA_URI_CALL = "get_media_uri";
+     private static final String REVOKE_URI_PERMISSION_CALL = "revoke_uri_permission";
+@@ -271,7 +278,12 @@ public class ExternalStorageProvider extends FileSystemProvider {
+                     || volume.getType() == VolumeInfo.TYPE_STUB) {
+                 rootId = volume.getFsUuid();
+                 volumeName = volume.getFsUuid();
+-                title = mStorageManager.getBestVolumeDescription(volume);
++                // vold calls every disk that is no SD card a USB drive, an internal SATA
++                // disk included ("ATA USB drive" for one without a volume label).
++                final DiskInfo volumeDisk = volume.getDisk();
++                title = TextUtils.isEmpty(volume.fsLabel) && volumeDisk != null
++                        && volumeDisk.sysPath != null && volumeDisk.sysPath.contains("/ata")
++                        ? "Hard disk" : mStorageManager.getBestVolumeDescription(volume);
+                 storageUuid = null;
+             } else {
+                 // Unsupported volume; ignore
+@@ -340,6 +352,24 @@ public class ExternalStorageProvider extends FileSystemProvider {
+             }
+         }
+ 
++        final String systemView = SystemProperties.get(PROP_SYSTEM_VIEW);
++        if (!TextUtils.isEmpty(systemView) && !mRoots.containsKey(ROOT_ID_SYSTEM_VIEW)) {
++            final RootInfo root = new RootInfo();
++            mRoots.put(ROOT_ID_SYSTEM_VIEW, root);
++            root.rootId = ROOT_ID_SYSTEM_VIEW;
++            root.flags = Root.FLAG_LOCAL_ONLY
++                    | Root.FLAG_SUPPORTS_IS_CHILD
++                    | Root.FLAG_SUPPORTS_CREATE;
++            root.title = "Android system";
++            root.visiblePath = null;
++            root.path = new File(systemView);
++            try {
++                root.docId = getDocIdForFile(root.path);
++            } catch (FileNotFoundException e) {
++                throw new IllegalStateException(e);
++            }
++        }
++
+         Log.d(TAG, "After updating volumes, found " + mRoots.size() + " active roots");
+ 
+         // Note this affects content://com.android.externalstorage.documents/root/39BD-07C5
+@@ -363,6 +393,13 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         if (isOnRemovableUsbStorage(documentId)) {
+             return false;
+         }
++        // Nor in the storage "Android system". The code below takes the path of the
++        // document for a path below the directory this process runs in, which is "/":
++        // for that storage it would ask about the real /metadata, /data and so on, which
++        // an app may not even look at (one SELinux refusal per entry of every listing).
++        if (isInSystemView(documentId)) {
++            return false;
++        }
+ 
+         try {
+             final RootInfo root = getRootFromDocId(documentId);
+@@ -451,6 +488,11 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         if (isOnRemovableUsbStorage(documentId)) {
+             return false;
+         }
++        // No directory of the storage "Android system" can be given to another app as a
++        // whole ("use this folder"); a single file can, as anywhere.
++        if (isInSystemView(documentId)) {
++            return true;
++        }
+ 
+         // Get canonical(!) path. Note that this path will have neither leading nor training "/".
+         // This the root's path will be just an empty string.
+@@ -477,6 +519,10 @@ public class ExternalStorageProvider extends FileSystemProvider {
+         return false;
+     }
+ 
++    private static boolean isInSystemView(@NonNull String documentId) {
++        return documentId.startsWith(ROOT_ID_SYSTEM_VIEW + ":");
++    }
++
+     private boolean isOnRemovableUsbStorage(@NonNull String documentId) {
+         final RootInfo rootInfo;
+         try {

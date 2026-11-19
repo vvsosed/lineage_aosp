@@ -18,3 +18,39 @@ type sdcard_posix, sdcard_type, sdcard_posix_contextmount_type, fs_type, mlstrus
 # a labeled file system into one with a single label.
 allow vold sdcard_posix:filesystem { relabelto relabelfrom };
 allow vold labeledfs:filesystem relabelfrom;
+
+# NTFS volumes (the notebook's hard disk, NTFS sticks). vold starts mount.ntfs, the
+# ntfs-3g driver, in its own domain; the program sets its user and group ids before it
+# goes to the background as the FUSE daemon of the volume. From LineageOS's vold.te
+# ("NTFS-3g wants to drop permission"). The check before the mount is fsck.ntfs -n
+# (ntfsfix without changes), in fsck_untrusted: file_contexts has its label.
+allow vold self:capability { setgid setuid };
+
+# Before it opens a volume, the NTFS library looks whether the device is mounted already,
+# and asks for the attributes of every device named in /proc/mounts for that; the mounts of
+# shared storage name /dev/fuse. The check works without the answer:
+#   avc: denied { getattr } for comm="fsck.ntfs" path="/dev/fuse"
+#       scontext=u:r:fsck_untrusted:s0 tcontext=u:object_r:fuse_device:s0 tclass=chr_file
+# six lines at every mount.
+dontaudit fsck_untrusted fuse_device:chr_file getattr;
+
+# The same look at /proc/mounts by mount.ntfs, which runs in vold's domain: the block
+# devices of the mounted partitions (EFI, persist, the boot log). AOSP gives its own
+# checker this permission for the same question (fsck_untrusted.te: "allow fsck_untrusted
+# dev_type:blk_file getattr"); without it the driver cannot tell that a volume is mounted
+# already.
+allow vold dev_type:blk_file getattr;
+
+# Two questions of the NTFS library to the volume's device, which vold may read and write
+# as a whole anyway. BLKROGET: "was the device made read-only?", asked before a mount for
+# writing (libntfs-3g/unix_io.c); BLKBSZSET: block size = the volume's sector size
+# (volume.c: "may affect performance but should be harmless otherwise" when refused).
+# LineageOS's own policy has neither; there the lines are in every log.
+allowxperm vold vold_device:blk_file ioctl { BLKROGET BLKBSZSET };
+
+# The check before the mount (fsck.ntfs -n) sets the block size too. The kernel wants the
+# capability sys_admin for that, which LineageOS's policy gives to every checker of
+# removable storage; a check that changes nothing does not need it, so the call stays
+# refused here, without a line in the log. (Allowing the call alone only moves the line:
+# "denied { sys_admin } for comm="fsck.ntfs" capability=21".)
+dontauditxperm fsck_untrusted vold_device:blk_file ioctl BLKBSZSET;

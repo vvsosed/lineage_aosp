@@ -82,11 +82,28 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     tm1709_bootlog
 
-# Detaches every internal SATA disk that Android does not run from (the 2.5" hard disk
-# with the owner's data), at every boot. The kernel has the SATA driver since 2026-11-16,
-# for an SSD in the internal M.2 slot (configs/diskguard/diskguard.sh).
+# The notebook's 2.5" hard disk (one NTFS partition with the owner's data) is mounted by
+# vold like a USB stick and shows in the Files app, to read and to write: the fstab's line
+# for SATA disks. Until 2026-11-19 a boot-time guard (configs/diskguard, removed) detached
+# that disk instead, and nothing could reach it.
+# This kernel has no NTFS driver. The driver is ntfs-3g, a program (mount.ntfs, with a
+# FUSE mount), as in LineageOS's own products, where vendor/lineage/config/common.mk adds
+# these three; vold calls NTFS supported only when all three are there
+# (system/vold/fs/Ntfs.cpp). A USB stick with NTFS is mounted by the same means.
 PRODUCT_PACKAGES += \
-    tm1709_diskguard
+    fsck.ntfs \
+    mkfs.ntfs \
+    mount.ntfs
+
+# Android's own directories in the Files app, as the storage "Android system": a root
+# service shows "/" once more as a FUSE mount that the Files app's storage provider can
+# read and write (rootfiles/rootfiles.cpp says what is shown and what is left out), and
+# patches/frameworks/base/0006 makes the provider list the path this property names.
+# The service runs in the su domain: userdebug and eng builds only.
+PRODUCT_PACKAGES += \
+    tm1709-rootfiles
+PRODUCT_PRODUCT_PROPERTIES += \
+    debug.externalstorage.system_view=/mnt/media_rw/android
 
 # Screen brightness: the owner of the backlight device's files, so that the composer can
 # write them (configs/ueventd/ueventd.tm1709.rc, installed as ueventd.virtio.rc; the

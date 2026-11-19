@@ -13,8 +13,12 @@
 # (patches/system/vold/0001: the disk that holds /metadata is never removable storage).
 # Without that patch this line must not be here: every partition of the image has the
 # type "Linux filesystem", and vold would check and mount the ones in use.
-# The pattern matches USB only: the notebook's internal hard disk is on SATA
-# (/devices/pci0000:00/0000:00:17.0/ata1/...) and stays out of Android's reach.
+#
+# Internal SATA disks are mounted the same way, through the "voldmanaged=sata" line: the
+# notebook's 2.5" hard disk with its NTFS partition (/devices/pci0000:00/0000:00:17.0/
+# ata1/...; device.mk has the NTFS driver). The pattern also matches the SSD that Android
+# runs from (ata3), which the same vold patch leaves alone. Until 2026-11-19 there was no
+# such line and a boot-time guard detached the hard disk.
 #
 # All partitions are found by name (/dev/block/by-name), so the same file works for
 # a USB disk (sda) and the built-in card slot (mmcblk0). The "bootlog" partition that
@@ -52,8 +56,29 @@ vendor_dlkm /vendor_dlkm erofs ro logical,first_stage_mount,slotselect
 /dev/block/by-name/boot /boot emmc defaults slotselect
 /dev/block/by-name/vendor_boot /vendor_boot emmc defaults slotselect
 
-/dev/block/by-name/userdata /data ext4 nodev,noatime,nosuid,discard latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,checkpoint=block
-/dev/block/by-name/userdata /data f2fs nodev,noatime,nosuid,discard,reserve_root=32768 latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,fscompress,checkpoint=fs
+# "wait" is not in the family's line (fstab.virtio-common), and without it an update's
+# first boot can end at recovery's screen "Can't load Android system" (Try again /
+# Factory data reset). In that boot (the new slot is not marked good yet) init puts a
+# checkpoint device ("bow", dm-N) under /data and mounts it at once, while the device
+# file /dev/block/dm-N is still to be made by ueventd. With "wait" init waits for the
+# file (up to 20 s).
+# Lost on 2026-11-19 in the test VM, in two boots in a row after an update, by the third
+# build without the disk guard; the same boot was won by the two builds before it, by the
+# third attempt, and by every update of the builds with the guard. The first mount came
+# 0.45 and 0.51 s after vold's start in the two lost boots, 0.60 s in the one that won
+# and 0.79 s in an update of 2026-11-17: the guard ran between vold's start and this
+# mount. The likely reason for the late file: at its start vold asks the kernel to
+# report every block device again, and ueventd works through those reports first.
+# In the log: "Failed to open '/dev/block/dm-22'" (that line alone is in every such boot
+# of a build without "wait", the good ones too), then
+# "__mount(source=/dev/block/dm-22(missing),target=/data,type=ext4)=-1",
+# "vold: Unable to measure size of /dev/block/dm-22" and
+# "Rebooting into recovery, reason: init_user0_failed". /data is not mounted in such a
+# boot and nothing is written to it; "Try again" on that screen is a plain restart, into
+# the same slot. Never choose the factory reset there for this reason.
+/dev/block/by-name/userdata /data ext4 nodev,noatime,nosuid,discard latemount,wait,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,checkpoint=block
+/dev/block/by-name/userdata /data f2fs nodev,noatime,nosuid,discard,reserve_root=32768 latemount,wait,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,fscompress,checkpoint=fs
 
-# USB disks, by vold (see the top of this file)
+# USB disks and internal SATA disks, by vold (see the top of this file)
 /devices/*/usb* auto auto defaults voldmanaged=usb:auto
+/devices/*/ata* auto auto defaults voldmanaged=sata:auto

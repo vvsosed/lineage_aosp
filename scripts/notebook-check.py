@@ -13,8 +13,9 @@ proof of a good boot. For each boot this script reports:
 
   - where the system disk is: on the internal SATA controller (the SSD in the M.2 slot)
     or on USB
-  - whether another internal SATA disk (the notebook's hard disk) is visible to Android;
-    tm1709-diskguard detaches it at every boot
+  - the other internal SATA disk (the notebook's hard disk) and where Android has mounted
+    it for the Files app (images built before 2026-11-19 detached it at every boot with
+    tm1709-diskguard instead, and print that service's line)
   - I/O and file system errors in the kernel log; with the system disk on USB also every
     USB device that was reset or unplugged
   - whether the Wi-Fi chip's firmware has stopped answering its driver (the notebook's
@@ -73,10 +74,18 @@ sys=${sys%/*}
 case $sys in */usb[0-9]*/*) how=usb ;; */ata[0-9]*/host*) how=sata ;; *) how=other ;; esac
 echo "${sys##*/} $how $(cat $sys/device/model 2>/dev/null)"
 """
-# Prints every disk on a SATA port: name and model.
+# One line per SATA disk: NAME|MODEL|where vold has mounted its partitions (mount point,
+# file system, "rw" or "ro"; vold's device for partition 8:1 is /dev/block/vold/public:8,1).
 SATA_DISKS = r"""
 for d in /sys/block/sd*; do
-    case $(readlink -f $d) in */ata[0-9]*/host*) echo "${d##*/} $(cat $d/device/model)" ;; esac
+    case $(readlink -f $d) in */ata[0-9]*/host*) ;; *) continue ;; esac
+    n=${d##*/}; m=""
+    for p in $d/$n[0-9]*; do
+        [ -e $p/dev ] || continue
+        line=$(grep "^/dev/block/vold/public:$(tr : , < $p/dev) " /proc/mounts | head -1)
+        [ -n "$line" ] && m="$m $(echo "$line" | cut -d' ' -f2,3) $(echo "$line" | cut -d' ' -f4 | cut -d, -f1);"
+    done
+    echo "$n|$(cat $d/device/model)|$m"
 done
 """
 
@@ -223,11 +232,12 @@ def check_boot(nb, outdir, say):
     where = {"usb": "on USB", "sata": "on the internal SATA controller"}.get(how, "not on USB or SATA")
     say(f"system disk: {disk}, {where}" + (f" ({model.strip()})" if model.strip() else ""))
     for line in nb.sh(SATA_DISKS).splitlines():
-        other = line.split(None, 1)
-        if other and other[0] != disk:
-            say(f"internal disk {other[0]} ({other[1].strip() if len(other) > 1 else '?'}) is "
-                "VISIBLE to Android; this image has no tm1709-diskguard, or it did not run")
-            problems.append(f"Android can reach the internal disk {other[0]}")
+        name, _, rest = line.partition("|")
+        model, _, mounts = rest.partition("|")
+        if name.strip() and name.strip() != disk:
+            say(f"internal disk {name.strip()} ({model.strip() or '?'}): "
+                + (f"mounted for the Files app:{mounts.rstrip().rstrip(';')}" if mounts.strip()
+                   else "visible to Android, no volume of it mounted"))
     for line in nb.sh("dmesg | grep tm1709-diskguard:").splitlines():
         say("internal disks: " + line.split("tm1709-diskguard:", 1)[1].strip())
 

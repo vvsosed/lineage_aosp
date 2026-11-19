@@ -1,1 +1,9 @@
 /(system_ext|system/system_ext)/bin/hw/tm1709-audio-parameters    u:object_r:tm1709_audio_parameters_exec:s0
+
+# NTFS tools of external/ntfs-3g (external_storage.te). vold runs the check of a volume
+# in the domain fsck_untrusted, which may only start a program labelled fsck_exec.
+# LineageOS's own policy has this line; an AOSP product of this tree does not.
+# mkfs.ntfs keeps the general label of a system program: vold wants the file to be there
+# (system/vold/fs/Ntfs.cpp, IsSupported) and nothing here formats a disk. LineageOS's
+# label for it, mkfs_exec, is a type of its own policy.
+/system/bin/fsck\.ntfs    u:object_r:fsck_exec:s0
