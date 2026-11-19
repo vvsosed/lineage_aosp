@@ -1,0 +1,20 @@
+# USB sticks with a Linux file system (ext4, f2fs).
+#
+# LineageOS's vold mounts such a stick with the mount option
+# "context=u:object_r:sdcard_posix:s0" (system/vold/fs/Ext4.cpp, F2fs.cpp: "portable"),
+# so that every file on it has one label whatever the stick says. The type is declared in
+# LineageOS's own policy (device/lineage/sepolicy/common/private/file.te), which only
+# LineageOS products include; in this project's AOSP products it did not exist, and the
+# mount of an ext4 stick would fail on the unknown label. FAT and exFAT sticks need none
+# of this (their types, vfat and exfat, are AOSP's).
+#
+# The attribute sdcard_type gives the type every rule that AOSP has for removable
+# storage (the media provider, the Files app's storage provider, vold's mount and
+# unmount); sdcard_posix_contextmount_type is what AOSP's "no relabelto" rule exempts
+# (system/sepolicy/private/domain.te).
+type sdcard_posix, sdcard_type, sdcard_posix_contextmount_type, fs_type, mlstrustedobject;
+
+# From LineageOS's vold.te, "External EXT4/F2FS storage": the mount with context= turns
+# a labeled file system into one with a single label.
+allow vold sdcard_posix:filesystem { relabelto relabelfrom };
+allow vold labeledfs:filesystem relabelfrom;

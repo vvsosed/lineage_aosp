@@ -126,6 +126,19 @@ PRODUCT_PACKAGES += \
     Aperture \
     tm1709_aperture_default_permissions
 
+# Pictures and videos: LineageOS's gallery Glimpse (packages/apps/Glimpse,
+# org.lineageos.glimpse, "Gallery" in the list of apps), which needs none of LineageOS's
+# services. Without it nothing in the image opens a picture or a video: the Gallery2 of
+# this tree is only a picture editor (its viewer activities are switched off), and a car
+# product has stand-ins that say "no app for this". It is what the camera app's button for
+# the last picture opens, and what the Files app opens pictures and videos with (the Files
+# app is in every car image, CarDocumentsUI; patches/packages/services/Car/0003 gives it
+# its place in the list of apps). It holds its three permissions from its first start
+# (configs/gallery/default-permissions.xml).
+PRODUCT_PACKAGES += \
+    Glimpse \
+    tm1709_glimpse_default_permissions
+
 # Microphone gain (the Recorder's settings: built-in microphone boost and recording level).
 # An app sends AudioManager.setParameters("mainline_mic_level=24.75"); audioserver hands keys
 # it does not know to the service android.media.audio.IHalAdapterVendorExtension/default, here

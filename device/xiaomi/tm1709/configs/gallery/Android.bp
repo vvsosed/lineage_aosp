@@ -1,0 +1,8 @@
+// Runtime permissions that the gallery app (Glimpse) holds from its first start.
+prebuilt_etc {
+    name: "tm1709_glimpse_default_permissions",
+    src: "default-permissions.xml",
+    filename: "tm1709-glimpse.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}

@@ -1,0 +1,130 @@
+Files app: on a car build it shows its night colours always, in day mode too
+
+Applies to packages/apps/DocumentsUI of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). The car builds use this code as CarDocumentsUI
+(packages/services/Car/packages/CarDocumentsUI builds it with a car manifest), the app
+behind "Files" in the list of apps (patches/packages/services/Car/0003) and behind the
+"pick a file" dialog of other apps.
+
+What was wrong, seen in the VM on 2026-11-19 with the system in day mode (cmd uimode
+night: "Night mode: no", the state these builds are in): every page of the app had text of the colour #DFE3E7 on a white background, and its dialogs (New folder,
+Rename) white fields with the typed text in that same colour. With the system in night
+mode everything was right.
+
+Why: a car product draws every app in a dark theme, whatever the time of day. Its overlay
+android.car.visual.rro makes the framework's Theme.DeviceDefault.Light a child of the dark
+Theme.DeviceDefault, so the framework's day/night theme (Theme.DeviceDefault.DayNight) is
+dark in both modes. The app's theme (DocumentsTheme) is a child of that framework theme
+and takes its text colours from it, but its backgrounds from its own colours
+(res/values/colors.xml, themes.xml) and its dialogs from the Material library's day/night
+theme (DocumentsDefaultTheme): those two are white in day mode. The night values of all
+three were made for each other.
+
+The change: on a build with the feature android.hardware.type.automotive the app asks for
+night mode for itself, in DocumentsApplication.onCreate, in two ways, because neither is
+enough alone:
+
+- UiModeManager.setApplicationNightMode(MODE_NIGHT_YES). The framework keeps this per
+  app and user (/data/system_ce/USER/package_configs/PACKAGE_config.xml), applies it to
+  every window of the app, the one drawn while the app starts included, and to every
+  later start. But the system makes its record of an activity before it starts the app's
+  process, and starts the activity only after Application.onCreate has returned: at the
+  first start ever the setting is stored too late for that first activity. Measured:
+  dumpsys activity showed that activity without the night flag, and the New folder
+  dialog white, until the app was opened a second time.
+
+- AppCompatDelegate.setDefaultNightMode(MODE_NIGHT_YES). It works inside the app, when
+  one of its activities is created (all screens of this app are AppCompat activities), so
+  the first one is right as well. Measured at a true first start (the stored setting
+  deleted, the system restarted): the system's record still says day, the dialog's field
+  is #353535 with text #DFE3E7.
+
+Tried first and dropped: copies of the app's night colours and themes as the car
+variant's only values (resource files in CarDocumentsUI). The pages were right, the
+dialogs not, because their colours are the Material library's. A separate overlay
+package cannot do it either: the app allows such a package 2 of its 24 day/night colours
+and one of its four day/night styles (res/values/overlayable.xml).
+
+To try a change of this app without an image build: scripts/build-aosp.sh CarDocumentsUI
+(1.5 minutes), adb install -r --user all of
+out/target/product/DEVICE/system/priv-app/CarDocumentsUI/CarDocumentsUI.apk, and
+afterwards delete that copy again (its directory under /data/app, as root, and a
+restart): an installed copy of the same version hides the one of a later image.
+
+diff --git a/src/com/android/documentsui/DocumentsApplication.java b/src/com/android/documentsui/DocumentsApplication.java
+index 02fd998..051556a 100644
+--- a/src/com/android/documentsui/DocumentsApplication.java
++++ b/src/com/android/documentsui/DocumentsApplication.java
+@@ -22,6 +22,7 @@ import static com.android.documentsui.flags.Flags.useMaterial3;
+ import android.annotation.SuppressLint;
+ import android.app.ActivityManager;
+ import android.app.Application;
++import android.app.UiModeManager;
+ import android.content.BroadcastReceiver;
+ import android.content.ContentProviderClient;
+ import android.content.ContentResolver;
+@@ -30,7 +31,9 @@ import android.content.Intent;
+ import android.content.IntentFilter;
+ import android.content.om.OverlayManager;
+ import android.content.pm.PackageItemInfo;
++import android.content.pm.PackageManager;
+ import android.net.Uri;
++import android.os.Build;
+ import android.os.RemoteException;
+ import android.os.UserHandle;
+ import android.text.format.DateUtils;
+@@ -38,6 +41,7 @@ import android.util.Log;
+ 
+ import androidx.annotation.NonNull;
+ import androidx.annotation.Nullable;
++import androidx.appcompat.app.AppCompatDelegate;
+ import androidx.localbroadcastmanager.content.LocalBroadcastManager;
+ 
+ import com.android.documentsui.base.Lookup;
+@@ -193,10 +197,46 @@ public class DocumentsApplication extends Application {
+     }
+ 
+     @SuppressLint("NewApi") // OverlayManager.class is @hide
++    /**
++     * On a car build this app shows its night colours always, in day mode too.
++     *
++     * A car product draws every app in a dark theme, whatever the time of day: its overlay
++     * android.car.visual.rro makes the framework's Theme.DeviceDefault.Light a child of the dark
++     * Theme.DeviceDefault. This app's theme is a child of that framework theme and takes its
++     * text colours from it, but its backgrounds from its own colours, and its dialogs from the
++     * Material library's: both are white in day mode, under text that is nearly white. The
++     * night values of all three were made for each other.
++     *
++     * Two settings, because neither is enough alone:
++     *
++     * The framework's choice per app and user reaches every window of the app, the one that
++     * the system draws while the app starts included, and is remembered across restarts. But
++     * the system makes the record of an activity before it starts the app's process, and
++     * starts the activity only after Application.onCreate() has returned: at the first start
++     * ever the choice is stored too late for that first activity, which would stay in day
++     * colours until it is opened again.
++     *
++     * AppCompat's default applies inside the app, whenever one of its activities is created
++     * (all screens of this app are AppCompat activities), so the first one is right too.
++     */
++    private void useNightColorsOnCarBuilds() {
++        if (!getPackageManager().hasSystemFeature(PackageManager.FEATURE_AUTOMOTIVE)) {
++            return;
++        }
++        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++            final UiModeManager uiModeManager = getSystemService(UiModeManager.class);
++            if (uiModeManager != null) {
++                uiModeManager.setApplicationNightMode(UiModeManager.MODE_NIGHT_YES);
++            }
++        }
++    }
++
+     @Override
+     public void onCreate() {
+         setMaterial3Flag();
+         super.onCreate();
++        useNightColorsOnCarBuilds();
+         synchronized (DocumentsApplication.class) {
+             if (sConfigStore == null) {
+                 sConfigStore = new ConfigStore.ConfigStoreImpl();

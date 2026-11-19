@@ -1,0 +1,84 @@
+Car product: the Files app has its icon, and the "no file manager" stand-in yields to it
+
+Applies to packages/services/Car of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), on top of 0002 (which changes other lines of
+FrameworkPackageStubs/AndroidManifest.xml).
+
+AOSP's car product has Android's file manager in the image: CarDocumentsUI
+(com.android.car.documentsui), the Files app (packages/apps/DocumentsUI) built with a car
+manifest. Other apps use it to let the user pick a file. The user could not open it, for
+two reasons, both in this repository. This project's car builds run on a notebook, with a
+camera and a voice recorder that write files; the user asked for a file browser on
+2026-11-19.
+
+1. The entry in the list of apps. packages/CarDocumentsUI/AndroidManifest.xml removed it
+   ("Remove launcher icons": activity-alias com.android.documentsui.LauncherActivity,
+   tools:node="remove"). It is no longer removed, so "Files" is in the list of apps.
+
+   The Files app switches its own entry off at boot when an overlay package for it is
+   installed (PreBootReceiver reads is_launcher_enabled from that package; on Android 12
+   and later the value is false for every device that is not a PC). No such package is in
+   these builds, so the entry stays. Do not add one without that value.
+
+2. The stand-in. FrameworkPackageStubs, the car's stand-ins for apps a car does not have
+   (each one shows a note that no app can do this), has one for a file manager,
+   FileManagerStub, at the same priority as the real app for "show this storage" and "show
+   this folder" (a question which of the two to use, CarResolverActivity), and at priority
+   101 for "show downloads", which therefore always went to the stand-in. Its three
+   filters get the priority -1, below the app's 0. It still answers on a build without
+   the app.
+
+The app's pages could not be read on a car build in day mode either (nearly white text on
+white); that is fixed in the app itself: patches/packages/apps/DocumentsUI/0001.
+
+diff --git a/packages/CarDocumentsUI/AndroidManifest.xml b/packages/CarDocumentsUI/AndroidManifest.xml
+index 1f2fed6..dbd990d 100644
+--- a/packages/CarDocumentsUI/AndroidManifest.xml
++++ b/packages/CarDocumentsUI/AndroidManifest.xml
+@@ -21,11 +21,9 @@
+ 
+     <application
+         tools:node="merge">
+-    <!-- Remove launcher icons -->
+-        <activity-alias
+-            android:name="com.android.documentsui.LauncherActivity"
+-            tools:node="remove">
+-        </activity-alias>
++        <!-- AOSP removed the launcher icon here (activity-alias
++             com.android.documentsui.LauncherActivity, tools:node="remove"). This project
++             keeps it: "Files" is the file browser of its car builds. -->
+ 
+         <!-- Use AdaptApp for Back button and better DPI -->
+         <meta-data
+diff --git a/FrameworkPackageStubs/AndroidManifest.xml b/FrameworkPackageStubs/AndroidManifest.xml
+--- a/FrameworkPackageStubs/AndroidManifest.xml
++++ b/FrameworkPackageStubs/AndroidManifest.xml
+@@ -537,21 +537,21 @@
+             android:label="@string/stub_name"
+             android:excludeFromRecents="true"
+             android:exported="true">
+-            <!-- For VIEW actions, ComponentResolver always adjustPriority to 0. -->
+-            <intent-filter>
++            <!-- Below the Files app (CarDocumentsUI, priority 0), which this project's car
++                 builds use as their file browser: with AOSP's values (0, 0 and 101) "open
++                 this folder" asked which of the two to use, and "show downloads" went to
++                 this stand-in, which only says that there is no such app. -->
++            <intent-filter android:priority="-1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <data android:mimeType="vnd.android.document/root" />
+             </intent-filter>
+-            <intent-filter>
++            <intent-filter android:priority="-1">
+                 <action android:name="android.intent.action.VIEW" />
+                 <category android:name="android.intent.category.DEFAULT" />
+                 <data android:mimeType="vnd.android.document/directory" />
+             </intent-filter>
+-            <!-- .ViewDownloadsActivity
+-                 Set android:priority="101" to avoid other apps to take the priority,
+-                 nor conflicting with DocumentsUI's 0. -->
+-            <intent-filter android:priority="101">
++            <intent-filter android:priority="-1">
+                 <action android:name="android.intent.action.VIEW_DOWNLOADS" />
+                 <category android:name="android.intent.category.DEFAULT" />
+             </intent-filter>

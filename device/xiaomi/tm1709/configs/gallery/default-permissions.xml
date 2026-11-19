@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Runtime permissions of LineageOS's gallery app Glimpse (org.lineageos.glimpse), granted
+    at the first start for every user (installed as
+    /product/etc/default-permissions/tm1709-glimpse.xml). None is fixed: each can be taken
+    away again in Settings.
+    The app asks for all three before it shows anything, also when another app (Files, the
+    camera) hands it one picture or video to show: reading pictures, reading videos, and
+    the place stored in a picture, which it shows among the picture's details.
+-->
+<exceptions>
+    <exception package="org.lineageos.glimpse">
+        <permission name="android.permission.READ_MEDIA_IMAGES" fixed="false"/>
+        <permission name="android.permission.READ_MEDIA_VIDEO" fixed="false"/>
+        <permission name="android.permission.ACCESS_MEDIA_LOCATION" fixed="false"/>
+    </exception>
+</exceptions>

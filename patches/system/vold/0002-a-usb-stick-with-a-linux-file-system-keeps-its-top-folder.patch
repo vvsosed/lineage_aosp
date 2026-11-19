@@ -1,0 +1,121 @@
+Subject: [PATCH] vold: a USB stick with a Linux file system keeps the owner of its top folder
+
+Applies to system/vold of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), next to 0001.
+
+LineageOS's vold mounts an ext4 or f2fs stick for the user ("portable": one SELinux label
+for every file) and then makes the stick's top directory media_rw:media_rw with mode 0775.
+That change is written to the stick and stays: measured on 2026-11-19 with an ext4 stick
+whose top directory was 0:0 mode 0755 before and 1023:1023 mode 0775 after one mount. On
+the Linux PC the stick comes from, a top directory that was the user's own now belongs to
+an unknown user.
+
+The change is for the media provider, which serves a volume that apps can see (an SD
+card, an adoptable disk) and is in the group media_rw. A plain USB stick is not such a
+volume: only the Files app's storage provider reaches it, at /mnt/media_rw/UUID, and that
+process is not in media_rw (its groups for user 10: 1077 external_storage, 1078, 1079).
+With the top directory taken over it still could not create a file there: the Files app
+showed no "New folder" on the stick. So for such a stick the takeover only alters it.
+
+With this patch the top directory is taken over only for a volume that is visible to
+apps. A USB stick with ext4 or f2fs is then read as it is: what its own permissions let
+"others" read can be opened and copied from; a file or folder that only its owner may read
+is listed and does not open; nothing can be written. FAT and exFAT sticks are not
+affected (no owners; the Files app reads and writes them).
+
+Still written to an ext4 stick at every mount, as before: the mount count and time in its
+superblock, and a journal replay or "e2fsck -y" repair if it was not unmounted cleanly.
+
+diff --git a/fs/Ext4.cpp b/fs/Ext4.cpp
+index bec25f1..af346fa 100644
+--- a/fs/Ext4.cpp
++++ b/fs/Ext4.cpp
+@@ -122,7 +122,8 @@ status_t Check(const std::string& source, const std::string& target, bool truste
+ }
+ 
+ status_t Mount(const std::string& source, const std::string& target, bool ro, bool remount,
+-               bool executable, const std::string& opts /* = "" */, bool trusted, bool portable) {
++               bool executable, const std::string& opts /* = "" */, bool trusted, bool portable,
++               bool ownRoot) {
+     int rc;
+     unsigned long flags;
+ 
+@@ -150,7 +151,7 @@ status_t Mount(const std::string& source, const std::string& target, bool ro, bo
+     flags |= (remount ? MS_REMOUNT : 0);
+ 
+     rc = mount(c_source, c_target, "ext4", flags, c_data);
+-    if (portable && rc == 0) {
++    if (portable && ownRoot && rc == 0) {
+         chown(c_target, AID_MEDIA_RW, AID_MEDIA_RW);
+         chmod(c_target, 0775);
+     }
+diff --git a/fs/Ext4.h b/fs/Ext4.h
+index ad2c966..bce2d50 100644
+--- a/fs/Ext4.h
++++ b/fs/Ext4.h
+@@ -30,7 +30,7 @@ bool IsSupported();
+ status_t Check(const std::string& source, const std::string& target, bool trusted);
+ status_t Mount(const std::string& source, const std::string& target, bool ro, bool remount,
+                bool executable, const std::string& opts = "", bool trusted = false,
+-               bool portable = false);
++               bool portable = false, bool ownRoot = true);
+ status_t Format(const std::string& source, unsigned long numSectors, const std::string& target);
+ status_t Resize(const std::string& source, unsigned long numSectors);
+ 
+diff --git a/fs/F2fs.cpp b/fs/F2fs.cpp
+index ebd2e36..47276b3 100644
+--- a/fs/F2fs.cpp
++++ b/fs/F2fs.cpp
+@@ -56,7 +56,7 @@ status_t Check(const std::string& source, bool trusted) {
+ }
+ 
+ status_t Mount(const std::string& source, const std::string& target,
+-        const std::string& opts /* = "" */, bool trusted, bool portable) {
++        const std::string& opts /* = "" */, bool trusted, bool portable, bool ownRoot) {
+     std::string data(opts);
+ 
+     if (portable) {
+@@ -78,7 +78,7 @@ status_t Mount(const std::string& source, const std::string& target,
+     }
+ 
+     int res = mount(c_source, c_target, "f2fs", flags, c_data);
+-    if (portable && res == 0) {
++    if (portable && ownRoot && res == 0) {
+         chown(c_target, AID_MEDIA_RW, AID_MEDIA_RW);
+         chmod(c_target, 0775);
+     }
+diff --git a/fs/F2fs.h b/fs/F2fs.h
+index 8d7feea..694c64f 100644
+--- a/fs/F2fs.h
++++ b/fs/F2fs.h
+@@ -31,7 +31,7 @@ bool IsSupported();
+ status_t Check(const std::string& source, bool trusted);
+ status_t Mount(const std::string& source, const std::string& target,
+                const std::string& opts = "", bool trusted = false,
+-               bool portable = false);
++               bool portable = false, bool ownRoot = true);
+ status_t Format(const std::string& source, const bool is_zoned,
+                 const std::vector<std::string>& user_devices,
+                 const std::vector<bool>& device_aliased, int64_t length = 0);
+diff --git a/model/PublicVolume.cpp b/model/PublicVolume.cpp
+index bf7aaa6..963b92a 100644
+--- a/model/PublicVolume.cpp
++++ b/model/PublicVolume.cpp
+@@ -175,10 +175,15 @@ status_t PublicVolume::doMount() {
+         ret = exfat::Mount(mDevPath, mRawPath, AID_ROOT,
+                  (isVisible ? AID_MEDIA_RW : AID_EXTERNAL_STORAGE), 0007);
+     } else if (mFsType == "ext4") {
++        // The top directory of a Linux file system is given to media_rw only for a
++        // volume that apps reach through the media provider (isVisible: an SD card, an
++        // adoptable disk), which needs to write there. A plain USB disk is reached
++        // through the Files app's storage provider, which is not in that group and
++        // gains nothing: such a disk keeps the owner and mode it came with.
+         ret = ext4::Mount(mDevPath, mRawPath, false, false, true, mMntOpts,
+-                false, true);
++                false, true, isVisible);
+     } else if (mFsType == "f2fs") {
+-        ret = f2fs::Mount(mDevPath, mRawPath, mMntOpts, false, true);
++        ret = f2fs::Mount(mDevPath, mRawPath, mMntOpts, false, true, isVisible);
+     } else if (mFsType == "iso9660" || mFsType == "udf") {
+         ret = iso9660::Mount(mDevPath, mRawPath, AID_MEDIA_RW, AID_MEDIA_RW);
+     } else if (mFsType == "ntfs") {

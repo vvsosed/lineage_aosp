@@ -1,0 +1,50 @@
+Subject: [PATCH] Recorder: the list opens a recording with the recording's own type
+
+Applies to packages/apps/Recorder of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), next to 0001.
+
+A tap on a recording in the Recorder's list ("My recordings") hands the file to another
+app: VIEW of its content URI. The list sent that request with the type "audio/*", and
+Android offers such a request to every app whose filter lists any type that begins with
+"audio/". With LineageOS's gallery (Glimpse) in the image that is the gallery too: its
+viewer lists "audio/mpegurl" and "audio/x-mpegurl", stream playlists, at priority 0, while
+the music player's small window (com.android.music/.AudioPreview) answers at -1. So the
+gallery opened, with nothing to show, and the recording did not play (the user on
+2026-11-19: "the Galery is onened without any files"):
+
+    cmd package query-activities --user 10 --brief -a android.intent.action.VIEW \
+            -t 'audio/*' -d content://media/external/audio/media/30
+        priority=0   org.lineageos.glimpse/.ViewActivity
+        priority=-1  com.android.music/.AudioPreview
+        priority=-2  the car's two stubs
+
+The same question with the recording's real type ("audio/x-wav"; "audio/mp4" for the
+compressed format) is answered by the music player alone, which is why the Files app,
+which asks that way, played the same file all along.
+
+The list now asks the media index for the recording's type and sends that; "audio/*" is
+left for a recording whose type the index does not know. The button of the "recording
+finished" notice already sent the recorder's own type (SoundRecorderService).
+
+Not changed: sharing from the list still says "audio/*" (a question which app, as before).
+Any other app that asks Android to open "audio/*" still gets the gallery on this image.
+
+diff --git a/app/src/main/java/org/lineageos/recorder/ListActivity.kt b/app/src/main/java/org/lineageos/recorder/ListActivity.kt
+index a1559cb..352722f 100644
+--- a/app/src/main/java/org/lineageos/recorder/ListActivity.kt
++++ b/app/src/main/java/org/lineageos/recorder/ListActivity.kt
+@@ -223,7 +223,13 @@ class ListActivity : AppCompatActivity() {
+     }
+ 
+     fun onPlay(recording: Recording) {
+-        startActivity(RecordIntentHelper.getOpenIntent(recording.uri, TYPE_AUDIO))
++        // Ask for a player with the recording's own type (audio/x-wav, audio/mp4, ...),
++        // which the media index knows. The general "audio/*" is answered by every app
++        // that lists any audio type at all: a gallery that plays stream playlists
++        // (audio/mpegurl) is one, and where it outranks the music player the gallery
++        // opened, with nothing to show, in place of the player.
++        val type = contentResolver.getType(recording.uri) ?: TYPE_AUDIO
++        startActivity(RecordIntentHelper.getOpenIntent(recording.uri, type))
+     }
+ 
+     fun onShare(recording: Recording) {

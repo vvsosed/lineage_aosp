@@ -1,0 +1,109 @@
+Subject: [PATCH] vold: the disk the system runs from is never removable storage
+
+Applies to system/vold of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+vold offers a disk to the user as removable storage when its sysfs path matches a
+"voldmanaged" line of the fstab; the line for USB sticks is "/devices/*/usb*". The image
+of this project can itself run from a USB disk (a disk file in an emulated USB reader in
+the VM; an SSD in a USB enclosure), and then that line matches the system's own disk.
+Every partition of the image has the GPT type "Linux filesystem", which vold takes for a
+public volume: it would run a file system check on, and mount a second time, partitions
+that are in use (metadata: ext4, mounted; persist: FAT, mounted; firmware).
+Because of that the notebook's fstab had no line for USB at all, and USB sticks did not
+appear in the Files app (the user on 2026-11-19: "I cant see files on connected usb
+drive").
+
+With this patch a disk that holds the running system is not taken into use, whatever
+line matches it:
+
+    I vold: Disk at 8:0 holds the running system; not offered as storage
+
+The system's disk is the one that holds the partition mounted at /metadata (the notebook's
+image has everything on one disk). From /metadata's device number sysfs gives the disk:
+/sys/dev/block/MAJOR:MINOR is the partition, the directory above it the disk. vold may
+read both (metadata_file, sysfs). On a device without /metadata nothing is skipped, as
+before.
+
+The test is made where vold takes a disk into use (Disk::create, in handleDiskAdded and in
+createPendingDisksIfNeeded), not where the kernel's report of the disk arrives. A first
+version tested on arrival and failed on the first boot of a freshly written disk
+(2026-11-19, a 29 GiB disk file in the VM's USB reader): vold starts in early-fs and hears
+of the disks at once, while a blank metadata partition is formatted and mounted only in
+fs, half a second later ("starting service 'vold'" at 6.72 s, "/metadata ... Format it" at
+6.87 s, mounted at 7.19 s). /metadata was then still a directory of the system image, the
+test said no, and "sm list-disks" had disk:8,0 with eleven volumes, all "unmountable"
+(vold tried e2fsck on the bootlog partition: "is in use"). From the second boot on init
+mounts /metadata in its first stage (2.9 s) and that version held. A disk is taken into
+use only after user 0 has started, long after both.
+
+diff --git a/VolumeManager.cpp b/VolumeManager.cpp
+index 2b42e25..ef1d0a7 100644
+--- a/VolumeManager.cpp
++++ b/VolumeManager.cpp
+@@ -198,6 +198,43 @@ int VolumeManager::start() {
+     return 0;
+ }
+ 
++// The disk the system itself runs from is never removable storage, even when a disk
++// source of the fstab matches it: a system installed on a USB disk, with the usual
++// "/devices/*/usb*" line for USB sticks. Its partitions are in use; offering them would
++// mean a file system check and a second mount of each one that holds a file system.
++// The system's disk is the one that holds the partition mounted at /metadata.
++//
++// The question is asked when a disk is taken into use, not when the kernel reports it.
++// vold hears of the disks present at boot the moment it starts (early-fs), and on the
++// first boot of a freshly written disk /metadata is not mounted yet then: the partition
++// is blank, init formats and mounts it a moment later (fs). A disk is taken into use
++// only once user 0 has started, which is long after that.
++static bool IsSystemDisk(dev_t disk) {
++    struct stat st;
++    if (stat("/metadata", &st) != 0) return false;
++    std::string sys = StringPrintf("/sys/dev/block/%u:%u", major(st.st_dev), minor(st.st_dev));
++    // A partition has the file "partition", and its disk is the directory above it.
++    std::string devFile =
++            sys + (access((sys + "/partition").c_str(), F_OK) == 0 ? "/../dev" : "/dev");
++    std::string numbers;
++    unsigned int diskMajor, diskMinor;
++    return android::base::ReadFileToString(devFile, &numbers) &&
++           sscanf(numbers.c_str(), "%u:%u", &diskMajor, &diskMinor) == 2 &&
++           makedev(diskMajor, diskMinor) == disk;
++}
++
++// Takes a disk into use (reads its partition table, makes its volumes) unless it is the
++// system's own. Says whether it was taken.
++static bool CreateUnlessSystemDisk(const std::shared_ptr<android::vold::Disk>& disk) {
++    if (IsSystemDisk(disk->getDevice())) {
++        LOG(INFO) << "Disk at " << major(disk->getDevice()) << ":" << minor(disk->getDevice())
++                  << " holds the running system; not offered as storage";
++        return false;
++    }
++    disk->create();
++    return true;
++}
++
+ void VolumeManager::handleBlockEvent(NetlinkEvent* evt) {
+     std::lock_guard<std::mutex> lock(mLock);
+ 
+@@ -274,8 +311,7 @@ void VolumeManager::handleDiskAdded(const std::shared_ptr<android::vold::Disk>&
+         LOG(INFO) << "Found disk at " << disk->getEventPath()
+                   << " but delaying scan due to user zero not having started";
+         mPendingDisks.push_back(disk);
+-    } else {
+-        disk->create();
++    } else if (CreateUnlessSystemDisk(disk)) {
+         mDisks.push_back(disk);
+     }
+ }
+@@ -551,8 +587,9 @@ void VolumeManager::createPendingDisksIfNeeded() {
+         // Now that secure keyguard has been dismissed and user 0 has
+         // started, process any pending disks
+         for (const auto& disk : mPendingDisks) {
+-            disk->create();
+-            mDisks.push_back(disk);
++            if (CreateUnlessSystemDisk(disk)) {
++                mDisks.push_back(disk);
++            }
+         }
+         mPendingDisks.clear();
+     }

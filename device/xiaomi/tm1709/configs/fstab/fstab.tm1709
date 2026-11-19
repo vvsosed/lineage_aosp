@@ -5,10 +5,16 @@
 # layout, hence "slotselect") and device/virt/virtio-common (fstab.virtio-common), with
 # these differences:
 #   - /data is the GPT partition "userdata" on the same disk, not the whole disk "vdb";
-#   - no "voldmanaged=usb" line: the system disk itself may be a USB disk, and vold must not
-#     offer it to the user as removable storage. USB sticks are therefore not
-#     mounted for now;
 #   - no virtiofs / 9p shares and no CD-ROM.
+#
+# USB disks (sticks, card readers, disks in a USB enclosure) are mounted by vold through
+# the family's "voldmanaged=usb" line at the end of this file, and show in the Files app.
+# The system disk itself may be a USB disk; vold leaves it alone
+# (patches/system/vold/0001: the disk that holds /metadata is never removable storage).
+# Without that patch this line must not be here: every partition of the image has the
+# type "Linux filesystem", and vold would check and mount the ones in use.
+# The pattern matches USB only: the notebook's internal hard disk is on SATA
+# (/devices/pci0000:00/0000:00:17.0/ata1/...) and stays out of Android's reach.
 #
 # All partitions are found by name (/dev/block/by-name), so the same file works for
 # a USB disk (sda) and the built-in card slot (mmcblk0). The "bootlog" partition that
@@ -48,3 +54,6 @@ vendor_dlkm /vendor_dlkm erofs ro logical,first_stage_mount,slotselect
 
 /dev/block/by-name/userdata /data ext4 nodev,noatime,nosuid,discard latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,checkpoint=block
 /dev/block/by-name/userdata /data f2fs nodev,noatime,nosuid,discard,reserve_root=32768 latemount,check,quota,formattable,fileencryption,keydirectory=/metadata/vold/metadata_encryption,fscompress,checkpoint=fs
+
+# USB disks, by vold (see the top of this file)
+/devices/*/usb* auto auto defaults voldmanaged=usb:auto
