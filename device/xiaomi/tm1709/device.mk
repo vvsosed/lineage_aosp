@@ -147,8 +147,13 @@ PRODUCT_VENDOR_PROPERTIES += \
 # Battery level in the top bar of the car interface, which shows none of its own
 # (patches/packages/apps/Car/SystemUI/0002). Set here and not for every car product: the VM
 # products run the stand-in battery service, and its made-up 85 % does not belong in a bar.
+# And a system monitor left of it (patches/packages/apps/Car/SystemUI/0003): processor load
+# and temperature and memory in use, every 2 s while the screen is on. It needs the rules of
+# sepolicy/system_ext/private/systembar_monitor.te and the thermal labels of
+# sepolicy/vendor/genfs_contexts.
 PRODUCT_PRODUCT_PROPERTIES += \
-    debug.systembar.battery=1
+    debug.systembar.battery=1 \
+    debug.systembar.monitor=1
 
 # Voice notes: LineageOS's Recorder (packages/apps/Recorder, org.lineageos.recorder), which
 # the AOSP products leave out; it needs none of LineageOS's services. It records from the

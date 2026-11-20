@@ -1,0 +1,15 @@
+# The system monitor in the top bar of the car interface (patches/packages/apps/Car/SystemUI/
+# 0003, SystemMonitorView; shown because device.mk sets debug.systembar.monitor=1). SystemUI
+# runs in platform_app, which may read /proc/meminfo already. It also needs:
+#
+# - /proc/stat, for the processor's load. Android's own way to ask for the load
+#   (HardwarePropertiesManager.getCpuUsages) answers only through a thermal HAL of the old
+#   kind, which this device has not. AOSP forbids /proc/stat to untrusted apps
+#   (app_neverallows.te) because its counters can be used to watch other apps; platform_app
+#   holds the apps signed with the platform key only (SystemUI, the car launcher and
+#   settings, ...).
+# - the thermal zones (labelled in vendor/genfs_contexts), for the processor's temperature.
+#
+# Without these rules the monitor shows the memory alone, and logs "cannot read" once.
+allow platform_app proc_stat:file r_file_perms;
+r_dir_file(platform_app, sysfs_thermal)

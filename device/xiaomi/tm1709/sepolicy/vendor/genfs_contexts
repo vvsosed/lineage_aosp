@@ -10,3 +10,12 @@
 # not the notebook's battery.
 genfscon sysfs /devices/LNXSYSTM:00/LNXSYBUS:00/PNP0C0A:00/power_supply u:object_r:sysfs_batteryinfo:s0
 genfscon sysfs /devices/platform/ACPI0003:00/power_supply                u:object_r:sysfs_batteryinfo:s0
+
+# Thermal zones and cooling devices (/sys/class/thermal holds links to
+# /sys/devices/virtual/thermal). The family labels neither, so they were plain "sysfs",
+# which no app may read. With AOSP's own label for them, the system monitor in the top bar
+# (patches/packages/apps/Car/SystemUI/0003) can be allowed them alone
+# (system_ext/private/systembar_monitor.te) instead of all of sysfs. system_server and
+# recovery have rules for this label, and ueventd and vold have them for every sysfs label.
+genfscon sysfs /class/thermal                                            u:object_r:sysfs_thermal:s0
+genfscon sysfs /devices/virtual/thermal                                  u:object_r:sysfs_thermal:s0

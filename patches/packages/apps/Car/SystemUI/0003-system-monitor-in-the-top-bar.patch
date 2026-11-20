@@ -1,0 +1,416 @@
+Car SystemUI: a system monitor in the top bar
+
+Applies to packages/apps/Car/SystemUI of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), after 0002 (the battery level), whose view it is placed beside.
+
+The car interface has no way to see how busy the machine is. On a notebook the user asked
+for one (2026-11-20, "Can we install a system monitor"). An app from outside cannot do
+it: AOSP forbids /proc/stat to untrusted apps (system/sepolicy/private/app_neverallows.te),
+and the thermal zones are not readable for any app here. SystemUI can be allowed both.
+
+The change: a view of its own, SystemMonitorView, between the icons on the left of the
+standard top bar and the battery level, its text at the battery's side, for example
+"CPU 12%  56°C   RAM 3.4/7.6 GB", in the clock's text style at 80 % of its size and with
+digits of one width. Every 2 s while the screen is on, on a thread of its own:
+
+- load: the share of time all processors together were not idle (iowait counts as idle),
+  from the first line of /proc/stat. Android's HardwarePropertiesManager.getCpuUsages
+  answers only through a thermal HAL of the old kind (HIDL) and returns nothing without
+  one;
+- temperature: the thermal zone of type x86_pkg_temp (an Intel processor's package) in
+  /sys/class/thermal, in whole degrees;
+- memory: MemTotal minus MemAvailable of /proc/meminfo, in GiB.
+
+What cannot be read is left out (a VM has no x86_pkg_temp zone), and a refused read is
+logged once with the tag SystemMonitorView. It is shown only where the property
+debug.systembar.monitor is 1 (read once, when the bar is built); the device that sets it
+also gives SystemUI's domain, platform_app, /proc/stat and the thermal zones
+(device/xiaomi/tm1709/sepolicy). The view fills the room between its two neighbours and
+cuts its text with an ellipsis when that room is too small, so it never covers an icon.
+
+The include of the icons on the left gets an id (qc_status_icons) for that; its root view
+had none.
+
+diff --git a/pods/systembar/standard/res/layout/car_top_system_bar.xml b/pods/systembar/standard/res/layout/car_top_system_bar.xml
+--- a/pods/systembar/standard/res/layout/car_top_system_bar.xml
++++ b/pods/systembar/standard/res/layout/car_top_system_bar.xml
+@@ -31,6 +31,7 @@
+         android:layoutDirection="ltr">
+ 
+         <include layout="@layout/qc_status_icons_horizontal"
++            android:id="@+id/qc_status_icons"
+             android:layout_width="wrap_content"
+             android:layout_height="match_parent"
+             android:layout_centerVertical="true"
+@@ -66,6 +67,24 @@
+             android:visibility="gone"
+             style="@style/SystemBarClockText"/>
+ 
++        <!-- Processor load and temperature and memory in use, for a machine whose user wants
++             them (see the class). It takes the room between the icons on the left and the
++             battery, and its text stands at the battery's side. -->
++        <com.android.systemui.car.systembar.SystemMonitorView
++            android:id="@+id/system_monitor"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:layout_centerVertical="true"
++            android:layout_toRightOf="@id/qc_status_icons"
++            android:layout_toLeftOf="@id/device_battery"
++            android:gravity="end|center_vertical"
++            android:paddingStart="@dimen/car_padding_2"
++            android:paddingEnd="@dimen/car_padding_2"
++            android:singleLine="true"
++            android:ellipsize="end"
++            android:visibility="gone"
++            style="@style/SystemBarClockText"/>
++
+         <include layout="@layout/read_only_status_icons"
+             android:layout_width="wrap_content"
+             android:layout_height="match_parent"
+diff --git a/src/com/android/systemui/car/systembar/SystemMonitorView.java b/src/com/android/systemui/car/systembar/SystemMonitorView.java
+new file mode 100644
+index 0000000..e19c7be
+--- /dev/null
++++ b/src/com/android/systemui/car/systembar/SystemMonitorView.java
+@@ -0,0 +1,341 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.systemui.car.systembar;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.os.Handler;
++import android.os.HandlerThread;
++import android.os.PowerManager;
++import android.os.Process;
++import android.os.SystemProperties;
++import android.util.AttributeSet;
++import android.util.Log;
++import android.util.TypedValue;
++import android.widget.TextView;
++
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileReader;
++import java.io.IOException;
++import java.util.Locale;
++
++/**
++ * A small system monitor in a system bar: the processor's load and temperature and the
++ * memory in use, for example "CPU 12%  56°C   RAM 3.4/7.6 GB", every two seconds while the
++ * screen is on. For a machine whose user wants to see them, such as a notebook.
++ *
++ * <p>Shown only where the property {@code debug.systembar.monitor} is 1 (read once, when
++ * the bar is built). What cannot be read is left out, and nothing is shown when nothing can.
++ *
++ * <ul>
++ * <li>Load: the share of time that all processors together were not idle since the last
++ * reading, from the first line of /proc/stat. Android's own way to ask for it
++ * (HardwarePropertiesManager.getCpuUsages) answers only through a thermal HAL of the old
++ * kind (HIDL), and returns nothing without one.
++ * <li>Temperature: the thermal zone of type "x86_pkg_temp" (the processor package of an
++ * Intel processor) in /sys/class/thermal. Android's thermal service knows temperatures
++ * only through a thermal HAL as well.
++ * <li>Memory: MemTotal minus MemAvailable of /proc/meminfo, in GiB (written GB, as most
++ * system monitors do).
++ * </ul>
++ *
++ * <p>SystemUI runs in the SELinux domain platform_app, which may read /proc/meminfo but
++ * neither /proc/stat nor the thermal zones: a device that sets the property also needs
++ * rules for those (device/xiaomi/tm1709/sepolicy). A refused read is logged once, with
++ * the tag of this class.
++ *
++ * <p>The files are read on a thread of its own, never on the main thread.
++ */
++public class SystemMonitorView extends TextView {
++    private static final String TAG = "SystemMonitorView";
++    private static final String PROPERTY = "debug.systembar.monitor";
++    private static final long INTERVAL_MS = 2000;
++    private static final String CPU_ZONE_TYPE = "x86_pkg_temp";
++    /** The text is this much smaller than the clock's, so that it fits beside the icons. */
++    private static final float TEXT_SCALE = 0.8f;
++
++    private final boolean mEnabled;
++    private boolean mReceiverRegistered;
++    /** The readings while the screen is on; a new one for every time it comes on. */
++    private Session mSession;
++
++    private final BroadcastReceiver mScreenReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
++                start();
++            } else {
++                stop();
++            }
++        }
++    };
++
++    public SystemMonitorView(Context context, AttributeSet attrs) {
++        super(context, attrs);
++        mEnabled = SystemProperties.getBoolean(PROPERTY, false);
++        setTextSize(TypedValue.COMPLEX_UNIT_PX, getTextSize() * TEXT_SCALE);
++        // Digits of one width, so that the text does not jitter as the numbers change.
++        setFontFeatureSettings("tnum");
++        setVisibility(GONE);
++    }
++
++    @Override
++    protected void onAttachedToWindow() {
++        super.onAttachedToWindow();
++        if (!mEnabled) {
++            return;
++        }
++        if (!mReceiverRegistered) {
++            IntentFilter filter = new IntentFilter(Intent.ACTION_SCREEN_ON);
++            filter.addAction(Intent.ACTION_SCREEN_OFF);
++            getContext().registerReceiver(mScreenReceiver, filter);
++            mReceiverRegistered = true;
++        }
++        PowerManager power = getContext().getSystemService(PowerManager.class);
++        if (power == null || power.isInteractive()) {
++            start();
++        }
++    }
++
++    @Override
++    protected void onDetachedFromWindow() {
++        stop();
++        if (mReceiverRegistered) {
++            getContext().unregisterReceiver(mScreenReceiver);
++            mReceiverRegistered = false;
++        }
++        super.onDetachedFromWindow();
++    }
++
++    private void start() {
++        if (mSession == null) {
++            mSession = new Session();
++        }
++    }
++
++    private void stop() {
++        if (mSession != null) {
++            mSession.end();
++            mSession = null;
++        }
++    }
++
++    /** Runs on the main thread. */
++    private void show(Session from, String text) {
++        if (from != mSession) {
++            return;  // ended meanwhile: the screen went off or the view was detached
++        }
++        if (text == null) {
++            setVisibility(GONE);
++        } else {
++            setText(text);
++            setVisibility(VISIBLE);
++        }
++    }
++
++    /**
++     * One run of readings on a thread of its own. The load needs two readings, so the
++     * first text comes one interval after the start.
++     */
++    private final class Session implements Runnable {
++        private final HandlerThread mThread;
++        private final Handler mHandler;
++        private volatile boolean mEnded;
++
++        private long mLastBusy = -1;
++        private long mLastTotal = -1;
++        private File mTempFile;
++        private boolean mTempSearched;
++        private boolean mCpuLogged;
++        private boolean mMemLogged;
++        private boolean mTempLogged;
++
++        Session() {
++            mThread = new HandlerThread(TAG, Process.THREAD_PRIORITY_BACKGROUND);
++            mThread.start();
++            mHandler = new Handler(mThread.getLooper());
++            mHandler.post(() -> readCpu());  // the first reading of the load
++            mHandler.postDelayed(this, INTERVAL_MS);
++        }
++
++        void end() {
++            mEnded = true;
++            mHandler.removeCallbacksAndMessages(null);
++            mThread.quitSafely();
++        }
++
++        @Override
++        public void run() {
++            if (mEnded) {
++                return;
++            }
++            String text = format(readCpu(), readTemperature(), readMemory());
++            post(() -> show(this, text));
++            if (!mEnded) {
++                mHandler.postDelayed(this, INTERVAL_MS);
++            }
++        }
++
++        private String format(Integer load, Integer temperature, long[] memory) {
++            StringBuilder text = new StringBuilder();
++            if (load != null || temperature != null) {
++                text.append("CPU");
++                if (load != null) {
++                    text.append(' ').append(load).append('%');
++                }
++                if (temperature != null) {
++                    text.append("  ").append(temperature).append("°C");
++                }
++            }
++            if (memory != null) {
++                if (text.length() > 0) {
++                    text.append("   ");
++                }
++                text.append(String.format(Locale.getDefault(), "RAM %.1f/%.1f GB",
++                        memory[0] / (1024.0 * 1024.0), memory[1] / (1024.0 * 1024.0)));
++            }
++            return text.length() > 0 ? text.toString() : null;
++        }
++
++        /** The load in percent since the last call, or null (first call, or unreadable). */
++        private Integer readCpu() {
++            String line;
++            try (BufferedReader reader = new BufferedReader(new FileReader("/proc/stat"))) {
++                line = reader.readLine();
++            } catch (IOException | RuntimeException e) {
++                if (!mCpuLogged) {
++                    Log.w(TAG, "cannot read /proc/stat: " + e);
++                    mCpuLogged = true;
++                }
++                return null;
++            }
++            // "cpu  user nice system idle iowait irq softirq steal guest guest_nice", in
++            // clock ticks since boot. guest and guest_nice are already part of user and nice.
++            String[] fields = line == null ? new String[0] : line.trim().split("\\s+");
++            if (fields.length < 5 || !"cpu".equals(fields[0])) {
++                return null;
++            }
++            long total = 0;
++            long idle;
++            try {
++                for (int i = 1; i < fields.length && i <= 8; i++) {
++                    total += Long.parseLong(fields[i]);
++                }
++                idle = Long.parseLong(fields[4]);
++                if (fields.length > 5) {
++                    idle += Long.parseLong(fields[5]);  // iowait: idle, waiting for a disk
++                }
++            } catch (NumberFormatException e) {
++                return null;
++            }
++            long busy = total - idle;
++            Integer load = null;
++            if (mLastTotal >= 0 && total > mLastTotal && busy >= mLastBusy) {
++                long percent = Math.round(100.0 * (busy - mLastBusy) / (total - mLastTotal));
++                load = (int) Math.max(0, Math.min(100, percent));
++            }
++            mLastBusy = busy;
++            mLastTotal = total;
++            return load;
++        }
++
++        /** The processor package's temperature in whole degrees Celsius, or null. */
++        private Integer readTemperature() {
++            if (!mTempSearched) {
++                mTempSearched = true;
++                mTempFile = findCpuZone();
++            }
++            if (mTempFile == null) {
++                return null;
++            }
++            String value = readLine(mTempFile);
++            if (value == null) {
++                return null;
++            }
++            try {
++                return Math.round(Long.parseLong(value.trim()) / 1000f);  // millidegrees
++            } catch (NumberFormatException e) {
++                return null;
++            }
++        }
++
++        private File findCpuZone() {
++            File[] zones = new File("/sys/class/thermal").listFiles(
++                    (dir, name) -> name.startsWith("thermal_zone"));
++            if (zones == null) {
++                Log.w(TAG, "cannot list /sys/class/thermal; no temperature");
++                return null;
++            }
++            for (File zone : zones) {
++                String type = readLine(new File(zone, "type"));
++                if (type != null && CPU_ZONE_TYPE.equals(type.trim())) {
++                    return new File(zone, "temp");
++                }
++            }
++            Log.i(TAG, "no thermal zone of type " + CPU_ZONE_TYPE + " among " + zones.length
++                    + "; no temperature");
++            return null;
++        }
++
++        private String readLine(File file) {
++            try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
++                return reader.readLine();
++            } catch (IOException | RuntimeException e) {
++                if (!mTempLogged) {
++                    Log.w(TAG, "cannot read " + file + ": " + e);
++                    mTempLogged = true;
++                }
++                return null;
++            }
++        }
++
++        /** Memory in use and in all, in KiB, or null. */
++        private long[] readMemory() {
++            long total = -1;
++            long available = -1;
++            try (BufferedReader reader = new BufferedReader(new FileReader("/proc/meminfo"))) {
++                String line;
++                while ((line = reader.readLine()) != null && (total < 0 || available < 0)) {
++                    if (line.startsWith("MemTotal:")) {
++                        total = kib(line);
++                    } else if (line.startsWith("MemAvailable:")) {
++                        available = kib(line);
++                    }
++                }
++            } catch (IOException | RuntimeException e) {
++                if (!mMemLogged) {
++                    Log.w(TAG, "cannot read /proc/meminfo: " + e);
++                    mMemLogged = true;
++                }
++                return null;
++            }
++            if (total <= 0 || available < 0 || available > total) {
++                return null;
++            }
++            return new long[] {total - available, total};
++        }
++
++        /** The number of a line such as "MemTotal:        8005136 kB". */
++        private long kib(String line) {
++            String[] fields = line.trim().split("\\s+");
++            return fields.length >= 2 ? Long.parseLong(fields[1]) : -1;
++        }
++    }
++}
