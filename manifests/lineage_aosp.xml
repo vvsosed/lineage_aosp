@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Projects this repository adds to the LineageOS tree. sync.sh copies this file to
+  .repo/local_manifests/lineage_aosp.xml before every sync. Each project is pinned to a
+  commit, so that a sync does not change what the patches in patches/ apply to.
+-->
+<manifest>
+  <!-- Hardware video decoding on the notebook's Intel GPU (Kaby Lake): the VA-API driver,
+       FFmpeg (LineageOS's copy; patches/external/ffmpeg configures it for x86_64 with
+       VA-API) and the Codec2 service that offers FFmpeg's decoders to Android. -->
+  <project path="external/intel-vaapi-driver" remote="github" name="intel/intel-vaapi-driver"
+           revision="d30e01329344858f3c84d0ef9c2b68cbde37bb9a" upstream="master" clone-depth="1" />
+  <project path="external/ffmpeg" remote="github" name="LineageOS/android_external_ffmpeg"
+           revision="4528a5d4c49d5d520f843284bbb4e8c9cc1c6e03" upstream="lineage-24.0" clone-depth="1" />
+  <project path="external/ffmpeg_codec2" remote="github" name="LineageOS/android_external_ffmpeg_codec2"
+           revision="00f6f65c7ef381470efbcfca8c0316bdcdfcffe7" upstream="lineage-24.0" clone-depth="1" />
+</manifest>

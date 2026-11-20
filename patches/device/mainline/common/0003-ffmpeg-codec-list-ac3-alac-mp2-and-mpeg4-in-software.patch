@@ -1,0 +1,90 @@
+FFmpeg's codec list: AC-3, ALAC and MPEG audio layer II sound, MPEG-4 Part 2 in software
+
+Applies to device/mainline/common after 0002 (scripts/env.sh, apply_project_patches).
+
+Found on 2026-11-20 with Xvid films in AVI files on the notebook: no sound. Their sound is
+AC-3 (Dolby Digital) 5.1, the sound of most DVD rips and of many Xvid and DivX films, and
+Android has no AC-3 decoder: its own are AAC, AMR, FLAC, G.711, MP3, Opus, raw PCM and
+Vorbis. FFmpeg's Codec2 service has one, but the notebook kept all of the service's sound
+decoders out with a property (persist.vendor.ffmpeg_codec2.rank.audio=0xFFFFFFFF, until
+then in device/xiaomi/tm1709/device.mk), because at the service's rank its AAC, MP3, FLAC
+and Vorbis decoders would have come before Android's own for every sound.
+
+Android lists a component of the service only when this file names it, so the choice is
+made here per format, and the property is gone. Kept: AC-3, ALAC (Apple Lossless) and MPEG
+audio layer II (the sound of DVB recordings and of MPEG-1 and MPEG-2 files), which Android
+lacks. Removed: AAC, FLAC, MP3 and Vorbis, which stay with Android's decoders. E-AC-3,
+DTS, TrueHD, Opus and others of FFmpeg are not in the file before or after.
+
+MPEG-4 Part 2 (Xvid, DivX): Android's own decoder has no B-frames, so the service now lists
+FFmpeg's on every machine, in software (patches/external/ffmpeg_codec2/0002). The
+"software-codec" attribute on these four entries makes Android report them as software
+(MediaCodecInfo.isHardwareAccelerated false); a component of a vendor's service otherwise
+counts as hardware (Codec2InfoBuilder). They still come before Android's software decoders
+for the same format: the service's rank is better.
+
+The paragraph on the sound entries in 0002 describes the state before this patch.
+
+--- a/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml
++++ b/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml
+@@ -16,39 +16,27 @@
+ 
+ <MediaCodecs>
+     <Decoders>
+-        <!-- audio codecs -->
+-        <MediaCodec name="c2.ffmpeg.aac.decoder"    type="audio/mp4a-latm">
+-            <Alias name="OMX.ffmpeg.aac.decoder" />
+-            <Limit name="channel-count" max="8" />
+-            <Limit name="sample-rate" ranges="8000-192000" />
+-        </MediaCodec>
++        <!-- audio codecs
++             lineage_aosp: only the three that Android has no decoder of its own for: AC-3 (the
++             sound of most DVD rips and Xvid films), ALAC and MPEG audio layer II. AAC, FLAC,
++             MP3 and Vorbis stay with Android's decoders (c2.android.*): the store's components
++             for them are not listed, since a component is listed only when this file names
++             it. software-codec: FFmpeg decodes them on the processor. -->
+         <MediaCodec name="c2.ffmpeg.ac3.decoder"    type="audio/ac3" >
+             <Alias name="OMX.ffmpeg.ac3.decoder" />
++            <Attribute name="software-codec" />
+             <Limit name="channel-count" max="8" />
+             <Limit name="sample-rate" ranges="8000-192000" />
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.alac.decoder"   type="audio/alac" >
+             <Alias name="OMX.ffmpeg.alac.decoder" />
+-            <Limit name="channel-count" max="8" />
+-            <Limit name="sample-rate" ranges="8000-192000" />
+-        </MediaCodec>
+-        <MediaCodec name="c2.ffmpeg.flac.decoder"   type="audio/flac" >
+-            <Alias name="OMX.ffmpeg.flac.decoder" />
++            <Attribute name="software-codec" />
+             <Limit name="channel-count" max="8" />
+             <Limit name="sample-rate" ranges="8000-192000" />
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.mp2.decoder"    type="audio/mpeg-L2">
+             <Alias name="OMX.ffmpeg.mp2.decoder" />
+-            <Limit name="channel-count" max="8" />
+-            <Limit name="sample-rate" ranges="8000-192000" />
+-        </MediaCodec>
+-        <MediaCodec name="c2.ffmpeg.mp3.decoder"    type="audio/mpeg" >
+-            <Alias name="OMX.ffmpeg.mp3.decoder" />
+-            <Limit name="channel-count" max="8" />
+-            <Limit name="sample-rate" ranges="8000-192000" />
+-        </MediaCodec>
+-        <MediaCodec name="c2.ffmpeg.vorbis.decoder" type="audio/vorbis" >
+-            <Alias name="OMX.ffmpeg.vorbisac3.decoder" />
++            <Attribute name="software-codec" />
+             <Limit name="channel-count" max="8" />
+             <Limit name="sample-rate" ranges="8000-192000" />
+         </MediaCodec>
+@@ -89,8 +77,11 @@
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />
+         </MediaCodec>
++        <!-- lineage_aosp: MPEG-4 Part 2 (Xvid, DivX) in software, with B-frames, which Android's
++             own decoder lacks; the store lists it on every machine (C2FFMPEGComponentStore.cpp). -->
+         <MediaCodec name="c2.ffmpeg.mpeg4.decoder"  type="video/mp4v-es">
+             <Alias name="OMX.ffmpeg.mpeg4.decoder" />
++            <Attribute name="software-codec" />
+             <Limit name="size" min="2x2" max="2048x2048" />
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />

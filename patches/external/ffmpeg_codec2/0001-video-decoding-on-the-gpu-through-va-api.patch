@@ -1,0 +1,587 @@
+FFmpeg's Codec2 service: video decoding on the GPU through VA-API, on x86_64
+
+Applies to external/ffmpeg_codec2 (LineageOS's android_external_ffmpeg_codec2, branch
+lineage-24.0; from manifests/lineage_aosp.xml of this project; scripts/env.sh,
+apply_project_patches). Needs patches/external/ffmpeg (FFmpeg with VA-API on x86_64) and
+patches/external/intel-vaapi-driver (the GPU driver). Nothing changes on another
+architecture: every change is in an x86_64 block or under FFMPEG_CODEC2_VAAPI.
+
+The service already asks FFmpeg for a hardware device for each decoder
+(ffmpeg_hwaccel.c), and with VA-API in FFmpeg that is the GPU. Six changes:
+
+1. The store lists a video component only when the GPU decodes its codec
+   (ffmpeg_vaapi_can_decode: VA-API's profiles with a VLD entry point, worked out once per
+   process, in a child process: point 6). The component of a vendor store counts as hardware-accelerated and its rank
+   (0x110) is better than that of Android's own decoders (0x200), so without this check a
+   VM, or a codec that the GPU lacks (AV1 on a Kaby Lake), would get FFmpeg's software
+   decoder in place of Android's: here that is C code without the .asm routines, running in
+   one thread (ffmpeg_hwaccel_init sets one thread whenever a hardware device exists).
+   With no VA-API driver at all (a VM) no video component is listed.
+
+2. A decoded frame stays on the GPU (ffmpeg_hwaccel_get_frame), and the component copies it
+   into its YV12 output buffer with ffmpeg_vaapi_copy_yv12: vaGetImage into one YV12 image
+   per decoder, which the GPU converts to (10-bit HEVC and VP9 surfaces to 8 bits on the
+   way), then a copy of the rows. The old way, av_hwframe_transfer_data and swscale, makes
+   a new image for every frame. Measured on the notebook's UHD 620, for a 10-bit HEVC
+   stream: 1080p 78 frames a second with 6.3 ms of processor time each through
+   av_hwframe_transfer_data, about 370 with 2 ms through the image; 2160p 21 and 22.5 ms
+   (less than real time) against about 115 and 8 ms. The result equals FFmpeg's software
+   decoding for 8-bit streams (H.264, HEVC, VP8, VP9) and is within 2 levels of it for
+   10-bit ones; MPEG-2 within 3 (the GPU's inverse transform is not FFmpeg's). A codec
+   profile that the GPU does not decode (H.264 4:4:4, say) still decodes in software,
+   because FFmpeg falls back by itself when its hwaccel refuses the stream.
+
+3. libva looks for its GPU driver in /vendor/lib64, which the linker namespace of a vendor
+   APEX does not reach; the APEX carries the Intel driver (i965_drv_video) on x86_64, and
+   the service's .rc file points LIBVA_DRIVERS_PATH at the APEX's lib64.
+
+4. The image belongs to the VA display of the decoder's device, so the component frees it
+   before the codec context (deInitDecoder).
+
+5. The service's seccomp filter allows getuid but not geteuid, getgid and getegid, which
+   libva calls before it reads LIBVA_DRIVERS_PATH (a secure_getenv of its own). minijail's
+   handler logs "blocked syscall: geteuid" and aborts the process, so without them the
+   service died at the store's probe, at every start. Found with the probe and the decode
+   path run under the service's filter on the notebook, before the first install; with
+   the three calls it ran through every test stream with nothing blocked. wait4 and kill
+   are for the probe's child process (point 6).
+
+6. The probe runs in a child process, forked in the service's main before the binder
+   threads start (ffmpeg_vaapi_probe), and the service waits for it at most 10 s. The
+   probe runs while Android builds its list of codecs, and a store that dies during that
+   leaves Android with no codecs at all, its own software decoders included. That happened
+   at the first install on the notebook: SELinux refused this domain the map of an i915
+   buffer (fixed by this project's device/xiaomi/tm1709/sepolicy/vendor/mediacodec.te),
+   i965 wrote through the null pointer while it started, the service died at every probe,
+   and "dumpsys media.player" listed 0 codecs. Now a driver that crashes or hangs while it
+   starts means "no video components", and Android keeps its own decoders. Tried under
+   the service's filter on the notebook: a normal probe takes 40 ms; a child that crashes
+   (signal 11) or sleeps for good (stopped after 10 s) leaves the service running.
+
+The video components keep their 8-bit output format (YCBCR_420_888, YV12 here): HDR10
+video is shown without tone mapping, as with Android's own decoders on this device.
+
+diff --git a/Android.bp b/Android.bp
+index 71a96a2..2a9dab1 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -35,6 +35,12 @@ cc_binary {
+         "libswscale",
+         "libutils",
+     ],
++    // lineage_aosp: decoding through VA-API, see ffmpeg_utils/ffmpeg_vaapi.h.
++    arch: {
++        x86_64: {
++            cflags: ["-DFFMPEG_CODEC2_VAAPI"],
++        },
++    },
+     installable: false,
+ }
+ 
+@@ -74,6 +80,13 @@ apex {
+     updatable: false,
+     vendor: true,
+     binaries: ["android.hardware.media.c2-service-ffmpeg"],
++    // lineage_aosp: the Intel VA-API driver. The APEX's linker namespace reaches no library in
++    // /vendor/lib64, so libva loads it from the APEX (LIBVA_DRIVERS_PATH in the .rc file).
++    arch: {
++        x86_64: {
++            native_shared_libs: ["i965_drv_video"],
++        },
++    },
+ 
+     prebuilts: [
+         "android.hardware.media.c2-ffmpeg-default-seccomp_policy",
+diff --git a/C2FFMPEGComponentStore.cpp b/C2FFMPEGComponentStore.cpp
+index 55ba1ea..15985df 100644
+--- a/C2FFMPEGComponentStore.cpp
++++ b/C2FFMPEGComponentStore.cpp
+@@ -25,6 +25,9 @@
+ #include "C2FFMPEGVideoDecodeInterface.h"
+ 
+ #include "C2FFMPEGComponentStore.h"
++#ifdef FFMPEG_CODEC2_VAAPI
++#include "ffmpeg_vaapi.h"
++#endif
+ 
+ #define RANK_DISABLED 0xFFFFFFFF
+ 
+@@ -146,6 +149,14 @@ std::vector<std::shared_ptr<const C2Component::Traits>>
+         }
+         if (defaultRankVideo != RANK_DISABLED) {
+             for (int i = 0; i < kNumVideoComponents; i++) {
++#ifdef FFMPEG_CODEC2_VAAPI
++                // Hardware decoding only: a codec that the GPU does not decode is left to the
++                // platform's own software decoders (all of them on a machine without a VA-API
++                // driver, such as a VM).
++                if (!ffmpeg_vaapi_can_decode(kFFMPEGVideoComponents[i].codecID)) {
++                    continue;
++                }
++#endif
+                 auto traits = std::make_shared<C2Component::Traits>();
+                 traits->name = kFFMPEGVideoComponents[i].name;
+                 traits->domain = C2Component::DOMAIN_VIDEO;
+diff --git a/C2FFMPEGVideoDecodeComponent.cpp b/C2FFMPEGVideoDecodeComponent.cpp
+index 90c69b9..bfd05f8 100644
+--- a/C2FFMPEGVideoDecodeComponent.cpp
++++ b/C2FFMPEGVideoDecodeComponent.cpp
+@@ -168,6 +168,10 @@ c2_status_t C2FFMPEGVideoDecodeComponent::openDecoder() {
+ 
+ void C2FFMPEGVideoDecodeComponent::deInitDecoder() {
+     ALOGD("%p deInitDecoder: %p", this, mCtx);
++#ifdef FFMPEG_CODEC2_VAAPI
++    // Its image belongs to the VA display of mCtx's device.
++    ffmpeg_vaapi_copy_free(&mVaapiCopy);
++#endif
+     if (mCtx) {
+         if (avcodec_is_open(mCtx)) {
+             avcodec_flush_buffers(mCtx);
+@@ -291,6 +295,29 @@ c2_status_t C2FFMPEGVideoDecodeComponent::getOutputBuffer(C2GraphicView* outBuff
+     uint8_t* data[4];
+     int linesize[4];
+     C2PlanarLayout layout = outBuffer->layout();
++#ifdef FFMPEG_CODEC2_VAAPI
++    if (mFrame->format == AV_PIX_FMT_VAAPI) {
++        // A frame decoded by the GPU, into the YV12 buffer that outputFrame fetched.
++        if (layout.numPlanes != 3 || layout.planes[C2PlanarLayout::PLANE_U].colInc != 1 ||
++            layout.planes[C2PlanarLayout::PLANE_V].colInc != 1) {
++            ALOGE("getOutputBuffer: output buffer is not planar");
++            return C2_CORRUPTED;
++        }
++        if (!mVaapiCopy && !(mVaapiCopy = ffmpeg_vaapi_copy_alloc())) {
++            return C2_NO_MEMORY;
++        }
++        int err = ffmpeg_vaapi_copy_yv12(
++                mVaapiCopy, mFrame,
++                outBuffer->data()[C2PlanarLayout::PLANE_Y], layout.planes[C2PlanarLayout::PLANE_Y].rowInc,
++                outBuffer->data()[C2PlanarLayout::PLANE_U], layout.planes[C2PlanarLayout::PLANE_U].rowInc,
++                outBuffer->data()[C2PlanarLayout::PLANE_V], layout.planes[C2PlanarLayout::PLANE_V].rowInc);
++        if (err < 0) {
++            ALOGE("getOutputBuffer: copy of a VA-API frame failed: %s", av_err2str(err));
++            return C2_CORRUPTED;
++        }
++        return C2_OK;
++    }
++#endif
+     struct SwsContext* currentImgConvertCtx = mImgConvertCtx;
+     const AVPixFmtDescriptor *desc = av_pix_fmt_desc_get((AVPixelFormat)mFrame->format);
+     enum AVPixelFormat outpixfmt = AV_PIX_FMT_NV12;
+diff --git a/C2FFMPEGVideoDecodeComponent.h b/C2FFMPEGVideoDecodeComponent.h
+index 56e2b0d..7f6d7a1 100644
+--- a/C2FFMPEGVideoDecodeComponent.h
++++ b/C2FFMPEGVideoDecodeComponent.h
+@@ -22,6 +22,9 @@
+ #include <SimpleC2Component.h>
+ #include "C2FFMPEGCommon.h"
+ #include "C2FFMPEGVideoDecodeInterface.h"
++#ifdef FFMPEG_CODEC2_VAAPI
++#include "ffmpeg_vaapi.h"
++#endif
+ 
+ namespace android {
+ 
+@@ -77,6 +80,9 @@ private:
+     bool mExtradataReady;
+     bool mEOSSignalled;
+     std::deque<PendingWork> mPendingWorkQueue;
++#ifdef FFMPEG_CODEC2_VAAPI
++    FFmpegVaapiCopy* mVaapiCopy = nullptr;
++#endif
+ };
+ 
+ } // namespace android
+diff --git a/android.hardware.media.c2-ffmpeg-extended-seccomp_policy b/android.hardware.media.c2-ffmpeg-extended-seccomp_policy
+index cb5ba67..2493dcc 100644
+--- a/android.hardware.media.c2-ffmpeg-extended-seccomp_policy
++++ b/android.hardware.media.c2-ffmpeg-extended-seccomp_policy
+@@ -2,3 +2,13 @@
+ eventfd2: 1
+ sched_getaffinity: 1
+ sysinfo: 1
++# lineage_aosp: libva (VA-API, used on x86_64) reads its settings from the environment
++# through a secure_getenv of its own, which compares the real and effective user and group
++# ids; without these the service is killed at its first VA-API call (the store's probe).
++geteuid: 1
++getgid: 1
++getegid: 1
++# lineage_aosp: the store's probe of the GPU runs in a child process (ffmpeg_vaapi.c): the
++# service waits for it and stops it when it hangs.
++wait4: 1
++kill: 1
+diff --git a/android.hardware.media.c2-service-ffmpeg.rc b/android.hardware.media.c2-service-ffmpeg.rc
+index 1e56bf2..9d2a31d 100644
+--- a/android.hardware.media.c2-service-ffmpeg.rc
++++ b/android.hardware.media.c2-service-ffmpeg.rc
+@@ -20,3 +20,6 @@ service vendor.media.c2.ffmpeg /apex/com.android.hardware.media.c2.ffmpeg/bin/hw
+     group mediadrm drmrpc
+     ioprio rt 4
+     task_profiles ProcessCapacityHigh
++    # lineage_aosp: libva looks for its GPU driver in /vendor/lib64, outside this APEX's
++    # linker namespace; the driver is in the APEX (on x86_64; elsewhere libva is not used).
++    setenv LIBVA_DRIVERS_PATH /apex/com.android.hardware.media.c2.ffmpeg/lib64
+diff --git a/ffmpeg_utils/Android.bp b/ffmpeg_utils/Android.bp
+index 29ad5f1..09a61e3 100644
+--- a/ffmpeg_utils/Android.bp
++++ b/ffmpeg_utils/Android.bp
+@@ -24,4 +24,12 @@ cc_library_shared {
+         "libswscale",
+         "libutils",
+     ],
++    // lineage_aosp: decoding through VA-API, see ffmpeg_vaapi.h.
++    arch: {
++        x86_64: {
++            srcs: ["ffmpeg_vaapi.c"],
++            shared_libs: ["libva"],
++            cflags: ["-DFFMPEG_CODEC2_VAAPI"],
++        },
++    },
+ }
+diff --git a/ffmpeg_utils/ffmpeg_hwaccel.c b/ffmpeg_utils/ffmpeg_hwaccel.c
+index d570a90..7fbb408 100644
+--- a/ffmpeg_utils/ffmpeg_hwaccel.c
++++ b/ffmpeg_utils/ffmpeg_hwaccel.c
+@@ -59,6 +59,19 @@ int ffmpeg_hwaccel_get_frame(AVCodecContext *avctx, AVFrame *frame) {
+         return 0;
+     }
+ 
++#ifdef FFMPEG_CODEC2_VAAPI
++    if (frame->format == AV_PIX_FMT_VAAPI) {
++        // Left on the GPU: the component copies it into its output buffer with
++        // ffmpeg_vaapi_copy_yv12, which is several times cheaper than a transfer through
++        // av_hwframe_transfer_data (a new image for every frame). FFmpeg leaves a crop at the
++        // left or the top of a hardware frame in the crop fields: make width and height the
++        // visible size, which the copy starts at crop_left, crop_top.
++        frame->width -= frame->crop_left;
++        frame->height -= frame->crop_top;
++        return 0;
++    }
++#endif
++
+     AVFrame* output;
+     int err;
+ 
+diff --git a/main.cpp b/main.cpp
+index dbce608..6343025 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -25,6 +25,10 @@
+ #include <codec2/aidl/ComponentStore.h>
+ #include <minijail.h>
+ 
++#ifdef FFMPEG_CODEC2_VAAPI
++#include "ffmpeg_vaapi.h"
++#endif
++
+ using namespace ::aidl::android::hardware::media::c2;
+ 
+ // This is the absolute on-device path of the prebuilt_etc module
+@@ -45,6 +49,12 @@ int main() {
+     signal(SIGPIPE, SIG_IGN);
+     android::SetUpMinijail(kBaseSeccompPolicyPath, kExtSeccompPolicyPath);
+ 
++#ifdef FFMPEG_CODEC2_VAAPI
++    // Which codecs the GPU decodes, worked out now, while the process still has one thread:
++    // the probe runs in a child process (ffmpeg_vaapi.h), and a fork is safe only here.
++    ffmpeg_vaapi_probe();
++#endif
++
+     // Extra threads may be needed to handle a stacked IPC sequence that
+     // contains alternating binder and hwbinder calls. (See b/35283480.)
+     ABinderProcess_setThreadPoolMaxThreadCount(8);
+diff --git a/ffmpeg_utils/ffmpeg_vaapi.h b/ffmpeg_utils/ffmpeg_vaapi.h
+new file mode 100644
+index 0000000..33ef9a5
+--- /dev/null
++++ b/ffmpeg_utils/ffmpeg_vaapi.h
+@@ -0,0 +1,54 @@
++/*
++ * Copyright (C) 2026 The lineage_aosp project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ *
++ * VA-API helpers for builds with FFMPEG_CODEC2_VAAPI (x86_64): which codecs the GPU decodes,
++ * and the copy of a decoded VA surface into the planes of a YV12 output buffer.
++ */
++
++#ifndef FFMPEG_VAAPI_H_
++#define FFMPEG_VAAPI_H_
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#include "libavcodec/avcodec.h"
++
++// Works out which codecs the GPU decodes, in a child process (a driver that crashes or hangs
++// while it starts then means "none"). Done once per process; call it while the process has a
++// single thread (the service's main, before the binder threads start), which makes the fork
++// safe. ffmpeg_vaapi_can_decode does it itself when it has not been done.
++void ffmpeg_vaapi_probe(void);
++
++// True when the VA-API driver of the first render node decodes a profile of this codec
++// (VAEntrypointVLD). False on a machine without such a driver.
++bool ffmpeg_vaapi_can_decode(enum AVCodecID id);
++
++// State of the copy: one YV12 VAImage, made at the first frame and again when the size or the
++// VA display changes.
++typedef struct FFmpegVaapiCopy FFmpegVaapiCopy;
++
++FFmpegVaapiCopy* ffmpeg_vaapi_copy_alloc(void);
++
++// Destroys the image and frees the state; call it while the VA display of the frames still
++// exists, that is before the codec context that made them is freed. *copy is set to NULL.
++void ffmpeg_vaapi_copy_free(FFmpegVaapiCopy** copy);
++
++// Copies the visible part of a frame of format AV_PIX_FMT_VAAPI (crop_left, crop_top,
++// width x height) into three 8-bit planes. The GPU converts it (vaGetImage into the YV12
++// image, which also turns 10-bit surfaces into 8-bit ones); the CPU copies the rows.
++// Returns 0 or a negative AVERROR.
++int ffmpeg_vaapi_copy_yv12(FFmpegVaapiCopy* copy, const AVFrame* frame,
++                           uint8_t* y, int y_stride, uint8_t* u, int u_stride,
++                           uint8_t* v, int v_stride);
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif  // FFMPEG_VAAPI_H_
+diff --git a/ffmpeg_utils/ffmpeg_vaapi.c b/ffmpeg_utils/ffmpeg_vaapi.c
+new file mode 100644
+index 0000000..07a23ab
+--- /dev/null
++++ b/ffmpeg_utils/ffmpeg_vaapi.c
+@@ -0,0 +1,231 @@
++/*
++ * Copyright (C) 2026 The lineage_aosp project
++ *
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++#define LOG_TAG "FFMPEG_VAAPI"
++#include <cutils/log.h>
++#include <errno.h>
++#include <pthread.h>
++#include <signal.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++
++#include <va/va.h>
++
++#include "ffmpeg_vaapi.h"
++#include "libavutil/hwcontext.h"
++#include "libavutil/hwcontext_vaapi.h"
++#include "libavutil/pixdesc.h"
++
++// The codecs of the store's video components and the VA profiles that count for each.
++static const struct {
++    enum AVCodecID id;
++    VAProfile profiles[3];
++    int count;
++} kCodecs[] = {
++    { AV_CODEC_ID_H264, { VAProfileH264ConstrainedBaseline, VAProfileH264Main, VAProfileH264High }, 3 },
++    { AV_CODEC_ID_HEVC, { VAProfileHEVCMain, VAProfileHEVCMain10 }, 2 },
++    { AV_CODEC_ID_VP8, { VAProfileVP8Version0_3 }, 1 },
++    { AV_CODEC_ID_VP9, { VAProfileVP9Profile0, VAProfileVP9Profile2 }, 2 },
++    { AV_CODEC_ID_MPEG2VIDEO, { VAProfileMPEG2Simple, VAProfileMPEG2Main }, 2 },
++    { AV_CODEC_ID_MPEG4, { VAProfileMPEG4Simple, VAProfileMPEG4AdvancedSimple, VAProfileMPEG4Main }, 3 },
++    { AV_CODEC_ID_H263, { VAProfileH263Baseline }, 1 },
++    { AV_CODEC_ID_AV1, { VAProfileAV1Profile0, VAProfileAV1Profile1 }, 2 },
++};
++#define NUM_CODECS (sizeof(kCodecs) / sizeof(kCodecs[0]))
++
++static pthread_once_t sProbeOnce = PTHREAD_ONCE_INIT;
++static unsigned sDecodable;  // bit n: kCodecs[n] is decoded by the GPU
++
++static int has_vld(VADisplay dpy, VAProfile profile) {
++    int max = vaMaxNumEntrypoints(dpy);
++    if (max <= 0) return 0;
++    VAEntrypoint* eps = calloc(max, sizeof(*eps));
++    int n = 0, found = 0;
++    if (eps && vaQueryConfigEntrypoints(dpy, profile, eps, &n) == VA_STATUS_SUCCESS) {
++        for (int i = 0; i < n; i++) found |= eps[i] == VAEntrypointVLD;
++    }
++    free(eps);
++    return found;
++}
++
++static void probe(void) {
++    AVBufferRef* dev = NULL;
++    int err = av_hwdevice_ctx_create(&dev, AV_HWDEVICE_TYPE_VAAPI, NULL, NULL, 0);
++    if (err < 0) {
++        ALOGI("no VA-API device (%s): no video components", av_err2str(err));
++        return;
++    }
++    VADisplay dpy = ((AVVAAPIDeviceContext*)((AVHWDeviceContext*)dev->data)->hwctx)->display;
++    int max = vaMaxNumProfiles(dpy), n = 0;
++    VAProfile* profiles = max > 0 ? calloc(max, sizeof(*profiles)) : NULL;
++    if (!profiles || vaQueryConfigProfiles(dpy, profiles, &n) != VA_STATUS_SUCCESS) n = 0;
++    for (size_t c = 0; c < NUM_CODECS; c++) {
++        for (int p = 0; p < kCodecs[c].count && !(sDecodable & (1u << c)); p++) {
++            int listed = 0;
++            for (int i = 0; i < n; i++) listed |= profiles[i] == kCodecs[c].profiles[p];
++            if (listed && has_vld(dpy, kCodecs[c].profiles[p])) sDecodable |= 1u << c;
++        }
++        ALOGI("%s: %s", avcodec_get_name(kCodecs[c].id),
++              (sDecodable & (1u << c)) ? "decoded by the GPU" : "not decoded by the GPU");
++    }
++    ALOGI("VA-API driver: %s", vaQueryVendorString(dpy));
++    free(profiles);
++    av_buffer_unref(&dev);
++}
++
++// The probe runs in a child process. The VA-API driver is loaded and started there, and a
++// driver that crashes or hangs while it starts (it did both: a refused memory map made i965
++// write through a null pointer) takes the child with it, not the service. The store's probe
++// runs while Android builds its list of codecs, and a store that dies in the middle of that
++// leaves Android with no codecs at all, its own software decoders included. The parent waits
++// at most kProbeTimeoutMs; whatever goes wrong counts as "no video components".
++#define kProbeTimeoutMs 10000
++#define kProbeDone 0x56415049u  // "VAPI"
++
++static void probe_isolated(void) {
++    volatile unsigned* shared = mmap(NULL, 4096, PROT_READ | PROT_WRITE,
++                                     MAP_SHARED | MAP_ANONYMOUS, -1, 0);
++    if (shared == MAP_FAILED) {
++        ALOGE("mmap: %s: no video components", strerror(errno));
++        return;
++    }
++    shared[0] = 0;
++    pid_t pid = fork();
++    if (pid < 0) {
++        ALOGE("fork: %s: no video components", strerror(errno));
++        munmap((void*)shared, 4096);
++        return;
++    }
++    if (pid == 0) {
++        probe();
++        shared[1] = sDecodable;
++        shared[0] = kProbeDone;
++        _exit(0);
++    }
++    int status = 0, waited_ms = 0;
++    pid_t r;
++    while ((r = waitpid(pid, &status, WNOHANG)) == 0 && waited_ms < kProbeTimeoutMs) {
++        struct timespec ts = { 0, 20 * 1000 * 1000 };
++        nanosleep(&ts, NULL);
++        waited_ms += 20;
++    }
++    if (r == 0) {
++        kill(pid, SIGKILL);
++        waitpid(pid, &status, 0);
++        ALOGE("the VA-API probe did not finish within %d s: no video components",
++              kProbeTimeoutMs / 1000);
++    } else if (r != pid) {
++        ALOGE("waitpid: %s: no video components", strerror(errno));
++    } else if (WIFSIGNALED(status)) {
++        ALOGE("the VA-API driver crashed while starting (signal %d): no video components",
++              WTERMSIG(status));
++    } else if (!WIFEXITED(status) || WEXITSTATUS(status) != 0 || shared[0] != kProbeDone) {
++        ALOGE("the VA-API probe ended with status 0x%x: no video components", status);
++    } else {
++        sDecodable = shared[1];
++        ALOGI("probe done in %d ms", waited_ms);
++    }
++    munmap((void*)shared, 4096);
++}
++
++void ffmpeg_vaapi_probe(void) {
++    pthread_once(&sProbeOnce, probe_isolated);
++}
++
++bool ffmpeg_vaapi_can_decode(enum AVCodecID id) {
++    pthread_once(&sProbeOnce, probe_isolated);
++    for (size_t c = 0; c < NUM_CODECS; c++) {
++        if (kCodecs[c].id == id) return (sDecodable & (1u << c)) != 0;
++    }
++    return false;
++}
++
++struct FFmpegVaapiCopy {
++    VADisplay display;
++    VAImage image;  // image.image_id is VA_INVALID_ID while there is none
++};
++
++FFmpegVaapiCopy* ffmpeg_vaapi_copy_alloc(void) {
++    FFmpegVaapiCopy* s = calloc(1, sizeof(*s));
++    if (s) s->image.image_id = VA_INVALID_ID;
++    return s;
++}
++
++static void release_image(FFmpegVaapiCopy* s) {
++    if (s->image.image_id != VA_INVALID_ID) vaDestroyImage(s->display, s->image.image_id);
++    s->image.image_id = VA_INVALID_ID;
++    s->display = NULL;
++}
++
++void ffmpeg_vaapi_copy_free(FFmpegVaapiCopy** copy) {
++    if (!*copy) return;
++    release_image(*copy);
++    free(*copy);
++    *copy = NULL;
++}
++
++static void copy_plane(uint8_t* dst, int dst_stride, const uint8_t* src, int src_stride,
++                       int width, int height) {
++    for (int r = 0; r < height; r++) {
++        memcpy(dst + (size_t)r * dst_stride, src + (size_t)r * src_stride, width);
++    }
++}
++
++int ffmpeg_vaapi_copy_yv12(FFmpegVaapiCopy* s, const AVFrame* frame,
++                           uint8_t* y, int y_stride, uint8_t* u, int u_stride,
++                           uint8_t* v, int v_stride) {
++    if (frame->format != AV_PIX_FMT_VAAPI || !frame->hw_frames_ctx) return AVERROR(EINVAL);
++    AVHWFramesContext* fc = (AVHWFramesContext*)frame->hw_frames_ctx->data;
++    VADisplay dpy = ((AVVAAPIDeviceContext*)fc->device_ctx->hwctx)->display;
++    VASurfaceID surface = (VASurfaceID)(uintptr_t)frame->data[3];
++    int w = frame->width, h = frame->height;
++    VAStatus st;
++
++    if (s->image.image_id != VA_INVALID_ID &&
++        (s->display != dpy || s->image.width != w || s->image.height != h)) {
++        release_image(s);
++    }
++    if (s->image.image_id == VA_INVALID_ID) {
++        VAImageFormat format = {
++            .fourcc = VA_FOURCC_YV12, .byte_order = VA_LSB_FIRST, .bits_per_pixel = 12,
++        };
++        st = vaCreateImage(dpy, &format, w, h, &s->image);
++        if (st != VA_STATUS_SUCCESS) {
++            ALOGE("vaCreateImage YV12 %dx%d: %s", w, h, vaErrorStr(st));
++            s->image.image_id = VA_INVALID_ID;
++            return AVERROR(EIO);
++        }
++        s->display = dpy;
++        ALOGD("YV12 image %dx%d for %s surfaces", w, h, av_get_pix_fmt_name(fc->sw_format));
++    }
++
++    st = vaSyncSurface(dpy, surface);
++    if (st == VA_STATUS_SUCCESS) {
++        st = vaGetImage(dpy, surface, (int)frame->crop_left, (int)frame->crop_top, w, h,
++                        s->image.image_id);
++    }
++    if (st != VA_STATUS_SUCCESS) {
++        ALOGE("vaGetImage %dx%d: %s", w, h, vaErrorStr(st));
++        return AVERROR(EIO);
++    }
++    // The mapping waits for the conversion; map and unmap at every frame, as FFmpeg does.
++    uint8_t* p = NULL;
++    st = vaMapBuffer(dpy, s->image.buf, (void**)&p);
++    if (st != VA_STATUS_SUCCESS) {
++        ALOGE("vaMapBuffer: %s", vaErrorStr(st));
++        return AVERROR(EIO);
++    }
++    // YV12: plane 0 is Y, plane 1 V, plane 2 U.
++    copy_plane(y, y_stride, p + s->image.offsets[0], s->image.pitches[0], w, h);
++    copy_plane(v, v_stride, p + s->image.offsets[1], s->image.pitches[1], (w + 1) / 2, (h + 1) / 2);
++    copy_plane(u, u_stride, p + s->image.offsets[2], s->image.pitches[2], (w + 1) / 2, (h + 1) / 2);
++    vaUnmapBuffer(dpy, s->image.buf);
++    return 0;
++}

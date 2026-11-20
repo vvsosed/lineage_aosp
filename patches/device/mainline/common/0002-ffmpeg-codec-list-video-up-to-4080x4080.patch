@@ -1,0 +1,74 @@
+FFmpeg's codec list: H.264, HEVC, MPEG-2, VP8 and VP9 up to 4080x4080
+
+Applies to device/mainline/common of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+The family's option media-c2-hal_ffmpeg installs this file as /vendor/etc/media_codecs_c2.xml
+for FFmpeg's Codec2 service. Android lists a component of that service only when the file
+names it, and offers it for the sizes its "size" limit allows. The file had 2048x2048 for
+MPEG-2, VP8 and VP9 and 4096x4096 for HEVC. With patches/external/ffmpeg_codec2 these
+components decode on the GPU through VA-API, whose Intel driver (i965) allows 4096x4096 for
+each of these codecs on Skylake and later; the component's own interface takes at most
+4080x4080 (kMaxDimension in C2FFMPEGVideoDecodeInterface.cpp), which H.264 already had
+here. All five now have 4080x4080: at 2048 a 4K VP9 video, the common case on the web,
+would go to Android's software decoder.
+
+Why a patch and not a file of the device: a second module that installs the same path stops
+the build (the build writes an install rule for every module of the tree), and the codec
+list is read from that one path. No other device of this project selects the option; the
+notebook does (device/xiaomi/tm1709/device.mk, TARGET_MEDIA_C2_HAL).
+
+The audio entries stay: the notebook switches the service's audio decoders off with a
+property (persist.vendor.ffmpeg_codec2.rank.audio), and a component that the service does
+not list is not used whatever this file says.
+
+diff --git a/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml b/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml
+index 03f799a..0d7f7da 100644
+--- a/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml
++++ b/optional/media-c2-hal_ffmpeg/media_codecs_ffmpeg_c2.xml
+@@ -53,7 +53,12 @@
+             <Limit name="sample-rate" ranges="8000-192000" />
+         </MediaCodec>
+ 
+-        <!-- video codecs -->
++        <!-- video codecs
++             lineage_aosp: H.264, HEVC, MPEG-2, VP8 and VP9 up to 4080x4080, the largest size
++             that the component's interface takes (kMaxDimension in
++             C2FFMPEGVideoDecodeInterface.cpp). Decoded on the GPU through VA-API on x86_64,
++             whose Intel driver (i965) allows 4096x4096 for each of them on Skylake and later:
++             at 2048x2048 a 4K VP9 video would go to the software decoder. -->
+         <MediaCodec name="c2.ffmpeg.av1.decoder"   type="video/av01">
+             <Alias name="OMX.ffmpeg.av1.decoder" />
+             <Limit name="size" min="2x2" max="2048x2048" />
+@@ -74,13 +79,13 @@
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.hevc.decoder"   type="video/hevc">
+             <Alias name="OMX.ffmpeg.hevc.decoder" />
+-            <Limit name="size" min="2x2" max="4096x4096" />
++            <Limit name="size" min="2x2" max="4080x4080" />
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.mpeg2.decoder"  type="video/mpeg2">
+             <Alias name="OMX.ffmpeg.mpeg2.decoder" />
+-            <Limit name="size" min="2x2" max="2048x2048" />
++            <Limit name="size" min="2x2" max="4080x4080" />
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />
+         </MediaCodec>
+@@ -92,13 +97,13 @@
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.vp8.decoder"    type="video/x-vnd.on2.vp8">
+             <Alias name="OMX.ffmpeg.vp8.decoder" />
+-            <Limit name="size" min="2x2" max="2048x2048" />
++            <Limit name="size" min="2x2" max="4080x4080" />
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />
+         </MediaCodec>
+         <MediaCodec name="c2.ffmpeg.vp9.decoder"    type="video/x-vnd.on2.vp9">
+             <Alias name="OMX.ffmpeg.vp9.decoder" />
+-            <Limit name="size" min="2x2" max="2048x2048" />
++            <Limit name="size" min="2x2" max="4080x4080" />
+             <Limit name="alignment" value="2x2" />
+             <Feature name="adaptive-playback" />
+         </MediaCodec>

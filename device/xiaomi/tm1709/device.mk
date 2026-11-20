@@ -57,6 +57,20 @@ TARGET_HEALTH_HAL := default-aidl
 # A car product also needs ENABLE_CAMERA_SERVICE (device/xiaomi/tm1709_car).
 TARGET_SUPPORTS_EXTERNAL_CAMERAS := true
 
+# Video decoding on the Intel GPU (UHD 620): LineageOS's Codec2 service on FFmpeg
+# (external/ffmpeg_codec2, APEX com.android.hardware.media.c2.ffmpeg), which the family has
+# as an option (device/mainline/common/optional/media-c2-hal_ffmpeg, read through this
+# variable), with FFmpeg built for x86_64 with VA-API and Intel's VA-API driver for this
+# GPU, i965 (external/intel-vaapi-driver, inside the APEX). The three projects come from
+# manifests/lineage_aosp.xml; the patches in patches/external/ say what each change does.
+# The service lists a video codec only when the GPU decodes it (H.264, HEVC 8 and 10 bit,
+# VP8, VP9 profiles 0 and 2, MPEG-2 here; not AV1), so a VM, which has no such GPU, keeps
+# Android's own decoders. Frames are copied out of the GPU, converted to 8-bit YV12 there.
+# The driver needs one SELinux rule more than the family gives the codec domain
+# (sepolicy/vendor/mediacodec.te); without it the first build of 2026-11-20 crashed the
+# service and left Android with no codecs at all.
+TARGET_MEDIA_C2_HAL := ffmpeg
+
 # Resource values of this device (overlay/): the screen timeout of a new data partition
 # and the lowest position of the brightness slider. Listed before the family's own
 # directories, which the inherited files add below: the first directory with a value wins.
@@ -118,6 +132,17 @@ PRODUCT_PACKAGES += \
 # level 0 is 504 of 7500. Read at every change: "su 0 setprop" tries another value.
 PRODUCT_VENDOR_PROPERTIES += \
     vendor.hwc.drm.min_display_brightness=0.0015
+
+# FFmpeg's Codec2 service (TARGET_MEDIA_C2_HAL above): which of its decoders Android uses
+# is decided by its codec list, media_codecs_ffmpeg_c2.xml (a component is listed only when
+# that file names it). patches/device/mainline/common/0003 leaves only the sound formats
+# that Android has no decoder of its own for (AC-3, ALAC, MPEG audio layer II) and MPEG-4
+# Part 2 in software; AAC, MP3, FLAC and Vorbis stay with Android's decoders. Until
+# 2026-11-20 the property persist.vendor.ffmpeg_codec2.rank.audio=0xFFFFFFFF ("not listed")
+# kept every FFmpeg sound decoder out, and films with AC-3 sound played silent.
+# To give video back to Android's software decoders: "su 0 setprop
+# persist.vendor.ffmpeg_codec2.rank.video 0xFFFFFFFF" and a restart (the codec list is made
+# at boot); the same with ...rank.audio for the three sound decoders.
 
 # Battery level in the top bar of the car interface, which shows none of its own
 # (patches/packages/apps/Car/SystemUI/0002). Set here and not for every car product: the VM

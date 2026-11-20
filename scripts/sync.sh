@@ -30,6 +30,11 @@ if [[ ! -d .repo/manifests ]]; then
         --git-lfs --no-clone-bundle --depth=1 </dev/null
 fi
 
+# Projects this repository adds to the tree (manifests/lineage_aosp.xml), each pinned to a
+# commit. Copied at every sync, so that a change of the file arrives with the next one.
+mkdir -p .repo/local_manifests
+cp "$script_dir/../manifests/lineage_aosp.xml" .repo/local_manifests/lineage_aosp.xml
+
 # A project that an earlier attempt initialised but never finished downloading is no longer
 # "new" to repo, which then drops --depth=1 and fetches its full history (hundreds of GB for
 # the prebuilt toolchains). Make such projects new again before every attempt.

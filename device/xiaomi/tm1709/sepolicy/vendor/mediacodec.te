@@ -1,0 +1,11 @@
+# Video decoding on the GPU (TARGET_MEDIA_C2_HAL := ffmpeg in device.mk): the FFmpeg codec
+# service runs in this domain and loads Intel's VA-API driver, i965. The driver maps its
+# graphics buffers through libdrm_intel (drm_intel_gem_bo_map), which asks the i915 kernel
+# driver for a CPU mapping with the older ioctl DRM_IOCTL_I915_GEM_MMAP; the kernel then maps
+# the buffer's memory file (shmem, label tmpfs) inside that ioctl, and SELinux checks the map
+# against this domain. The family's gpu_access(mediacodec) allows the graphics allocator's
+# buffers only (hal_graphics_allocator_default_tmpfs). Without this rule the map is refused
+# (avc: denied { map } ... path="/i915 (deleted)" ... tcontext=u:object_r:tmpfs:s0), and i965,
+# whose asserts are compiled out, writes through the null pointer while it starts
+# (gen8_post_processing_context_common_init): the service crashed at every probe.
+allow mediacodec tmpfs:file { map read write };

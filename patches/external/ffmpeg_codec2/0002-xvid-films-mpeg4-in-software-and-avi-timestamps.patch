@@ -1,0 +1,991 @@
+FFmpeg's Codec2 service: MPEG-4 Part 2 (Xvid, DivX) in software, AVI timestamps, ALAC, AVI sound
+
+Applies to external/ffmpeg_codec2 after 0001 (scripts/env.sh, apply_project_patches).
+
+Found on 2026-11-20 with Xvid films in AVI files on the notebook: Gallery (LineageOS's
+Glimpse, Media3's player) played them with a picture that jumped back and forth. Two causes,
+and one more that the first fix would have run into:
+
+1. Android's own MPEG-4 decoder (c2.android.mpeg4.decoder, PacketVideo's m4v_h263) has no
+   B-frames ("B-VOP not supported" in frameworks/av/media/module/codecs/m4v_h263/dec), and
+   most Xvid and DivX films use them (62% of the pictures in the user's files). FFmpeg's
+   decoder has them, but the store listed a video component only when the GPU decodes its
+   codec (0001), and the GPUs that i965 drives have no MPEG-4 Part 2. The store now lists
+   c2.ffmpeg.mpeg4.decoder on every machine (C2FFMPEGComponentStore.cpp); FFmpeg decodes it
+   on the processor. On the notebook (i5-8250U) that was measured at 69 to 132 times real
+   time for 640x352 and 720x304 Xvid in one thread.
+
+2. ffmpeg_hwaccel_init made a VA-API device for every codec that FFmpeg has a VA-API
+   configuration for, MPEG-4 Part 2 included, and then set one thread. A codec that the
+   probe of 0001 found the GPU unable to decode now gets no device and FFmpeg's threads.
+
+3. Timestamps of AVI files (C2FFMPEGVideoDecodeComponent.cpp; the long comment above
+   noteInput). An AVI file has no presentation times: Media3's AviExtractor stamps chunk N
+   with N x frame duration in the order the chunks are stored, which is decode order. The
+   component gave every picture the timestamp of the packet it was decoded from and dropped
+   pending works whose timestamp was below that of a picture already out; with B-frames
+   (decode I0 P3 B1 B2) that drops the work of every P-frame before its picture comes out.
+   Now: while the input timestamps have never gone down (presentation times go down at the
+   first B-frame, before a reordered picture comes out) and the decoder reorders
+   (has_b_frames), each picture takes the earliest timestamp not yet used, in the order the
+   pictures come out. A packet that gives no picture (a not-coded VOP) is found when an I or
+   P picture decoded after it comes out, and its timestamp is skipped. A flush or a stop
+   starts over, and a flush now also forgets the pending works (the framework returned them
+   to the client; a stale entry would take the next picture). Streams with presentation
+   times (MP4, Matroska, MPEG-TS) and streams without reordering keep the old logic.
+   FFmpeg's own players show such an AVI one frame later (they add the decoder's delay); the
+   pictures here are 1/25 s earlier than there, which is not visible.
+
+4. The MPEG-4 component declared no profile and level, and Android's MediaCodecInfo then
+   takes level 0 of the Simple profile as its limit: 176x144 at 15 pictures a second
+   (getSupportedWidths 176 in the VM). A player that checks the size would have chosen
+   Android's own decoder again. It now declares what Android's own declares (Simple up to
+   level 6, 1280x720 at 30) and the Advanced Simple profile of Xvid and DivX
+   (C2FFMPEGVideoDecodeInterface.cpp). Android uses the last level for every profile and
+   knows Advanced Simple up to level 5: it logs "Unrecognized profile/level" for Advanced
+   Simple level 6, which changes nothing. 1280x720 is Android's ceiling for MPEG-4 Part 2
+   whatever the decoder; a larger film is reported as beyond the decoder's limits and
+   still decodes.
+
+5. ALAC (C2FFMPEGAudioDecodeComponent.cpp), listed since patches/device/mainline/common/0003:
+   Android's extractors and Media3 pass its codec-specific data as the 24-byte
+   ALACSpecificConfig, and FFmpeg's decoder wants the whole "alac" atom, the same bytes
+   behind a 12-byte header; it refused with "extradata is too small" and the player stopped
+   with an audio codec error. A helper now adds the header. AC-3 and MPEG audio layer II
+   needed nothing.
+
+6. Sound in AVI files (C2FFMPEGAudioDecodeComponent.cpp and .h; the long comment above
+   openParser). After 1-5 the user's film played with sound that was noise. The component
+   sent each input buffer as one packet and took one decoded frame back; an AVI file cuts
+   its sound into pieces of its own (1,668 bytes, the sound of one video frame, against
+   AC-3 frames of 1,280 bytes, and a first piece of half a second), so the decoder got
+   halves of frames and, for pieces with two frames, refused the next piece (EAGAIN), which
+   was lost. Now AC-3, E-AC-3, MPEG audio and DTS go through FFmpeg's parser, every decoded
+   frame is taken and all of a work's sound goes out in one buffer. Times: the parser gives
+   each frame the time of the input buffer it begins in and where in it it begins
+   (AVCodecParserContext pts and offset). While every frame begins at the start of a
+   buffer, each keeps that buffer's time, as before; once one has no time (a second frame
+   begun in one buffer) or begins inside a buffer, the buffers are pieces and the time of
+   the sound is counted by samples from the frame before (Media3 spreads an AVI's sound
+   pieces evenly over the stream's duration, which the half-second first piece makes
+   wrong). The check is not "the frame is the buffer itself": FFmpeg's AC-3 parser hands a
+   frame on only after it has seen the next frame's header, from a buffer of its own, and
+   the first build of this point took every AC-3 stream for pieces and so hid gaps in a
+   recording's times. Measured in the VM with a 5.1 AC-3 tone and an MP2 tone, cut like
+   the film, in whole frames, and in whole frames with half a second cut out (times kept):
+   before this point, 22.6 of 30 s decoded at an SNR of -3 dB (AC-3) and 0.9 of 30 s (MP2)
+   for the film's pieces; after it, all six cases equal to FFmpeg's own decoding within
+   one unit, continuous times, and the cut passed on as one jump of +512 ms (AC-3) and
+   +504 ms (MP2) at its place; only the film's pieces count the time.
+
+Android's codec list must name the components too: patches/device/mainline/common/0003.
+
+--- a/C2FFMPEGAudioDecodeComponent.cpp
++++ b/C2FFMPEGAudioDecodeComponent.cpp
+@@ -182,11 +182,47 @@
+     return C2_OK;
+ }
+ 
++// lineage_aosp: Android's extractors and Media3 pass ALAC's codec-specific data as the 24-byte
++// ALACSpecificConfig (the "magic cookie"); FFmpeg's decoder wants the whole "alac" atom, the
++// same 24 bytes behind a 12-byte header (size, "alac", version and flags), and refuses less
++// ("extradata is too small", libavcodec/alac.c), so every ALAC file failed to open.
++struct AlacCodecHelper : public CodecHelper {
++    c2_status_t onOpen(AVCodecContext* mCtx);
++};
++
++c2_status_t AlacCodecHelper::onOpen(AVCodecContext* mCtx) {
++    static const int kHeader = 12, kConfig = 24;
++    if (mCtx->extradata_size >= kHeader + kConfig && memcmp(mCtx->extradata + 4, "alac", 4) == 0) {
++        return C2_OK;
++    }
++    if (mCtx->extradata_size < kConfig) {
++        ALOGE("AlacCodecHelper::onOpen: %d bytes of codec config, too few", mCtx->extradata_size);
++        return C2_OK;
++    }
++    int size = kHeader + mCtx->extradata_size;
++    uint8_t* atom = (uint8_t*) malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
++    if (!atom) {
++        return C2_NO_MEMORY;
++    }
++    atom[0] = size >> 24; atom[1] = size >> 16; atom[2] = size >> 8; atom[3] = size;
++    memcpy(atom + 4, "alac", 4);
++    memset(atom + 8, 0, 4);
++    memcpy(atom + kHeader, mCtx->extradata, mCtx->extradata_size);
++    memset(atom + size, 0, AV_INPUT_BUFFER_PADDING_SIZE);
++    free(mCtx->extradata);
++    mCtx->extradata = atom;
++    mCtx->extradata_size = size;
++    ALOGD("AlacCodecHelper::onOpen: codec config wrapped into an alac atom of %d bytes", size);
++    return C2_OK;
++}
++
+ CodecHelper* createCodecHelper(enum AVCodecID codec_id) {
+     switch (codec_id) {
+         case AV_CODEC_ID_AC3:
+         case AV_CODEC_ID_EAC3:
+             return new Ac3CodecHelper();
++        case AV_CODEC_ID_ALAC:
++            return new AlacCodecHelper();
+         case AV_CODEC_ID_VORBIS:
+             return new VorbisCodecHelper();
+         default:
+@@ -291,6 +327,7 @@
+     mCodecAlreadyOpened = true;
+ 
+     mCodecHelper->onOpened(mCtx);
++    openParser();
+ 
+     ALOGD("openDecoder: open ffmpeg audio decoder(%s) success, mCtx sample_rate: %d, "
+           "channels: %d, sample_fmt: %s, bits_per_coded_sample: %d, bits_per_raw_sample: %d",
+@@ -332,6 +369,8 @@
+         delete mCodecHelper;
+         mCodecHelper = NULL;
+     }
++    closeParser();
++    resetSoundState();
+     mEOSSignalled = false;
+ }
+ 
+@@ -389,7 +428,7 @@
+     return C2_OK;
+ }
+ 
+-c2_status_t C2FFMPEGAudioDecodeComponent::getOutputBuffer(C2WriteView* outBuffer) {
++c2_status_t C2FFMPEGAudioDecodeComponent::convertFrame(uint8_t* outData, int* outSamples) {
+     if (! mSwrCtx ||
+         mSwrCtx->in_sample_fmt != mFrame->format ||
+         mSwrCtx->in_sample_rate != mFrame->sample_rate ||
+@@ -424,7 +463,7 @@
+               mTargetSampleRate, mTargetChannels, av_get_sample_fmt_name(mTargetSampleFormat));
+     }
+ 
+-    uint8_t* out[1] = { outBuffer->data() };
++    uint8_t* out[1] = { outData };
+     int ret = swr_convert(mSwrCtx, out, mFrame->nb_samples, (const uint8_t**)mFrame->extended_data, mFrame->nb_samples);
+ 
+     if (ret < 0) {
+@@ -433,11 +472,12 @@
+     } else if (ret != mFrame->nb_samples) {
+         ALOGW("getOutputBuffer: audio conversion truncated!");
+     }
++    *outSamples = ret;
+ 
+ #if DEBUG_FRAMES
+     ALOGD("getOutputBuffer: audio converted - sr=%d, ch=%d, fmt=%s, #=%d => sr=%d, ch=%d, fmt=%s, #=%d(%d)",
+           mFrame->sample_rate, mFrame->ch_layout.nb_channels, av_get_sample_fmt_name((enum AVSampleFormat)mFrame->format), mFrame->nb_samples,
+-          mTargetSampleRate, mTargetChannels, av_get_sample_fmt_name(mTargetSampleFormat), mFrame->nb_samples, outBuffer->capacity());
++          mTargetSampleRate, mTargetChannels, av_get_sample_fmt_name(mTargetSampleFormat), mFrame->nb_samples, ret);
+ #endif
+ 
+     return C2_OK;
+@@ -456,6 +496,10 @@
+ 
+ c2_status_t C2FFMPEGAudioDecodeComponent::onStop() {
+     ALOGD("onStop");
++    if (mParser) {
++        openParser();
++    }
++    resetSoundState();
+     return C2_OK;
+ }
+ 
+@@ -482,6 +526,282 @@
+         avcodec_flush_buffers(mCtx);
+         mEOSSignalled = false;
+     }
++    // A parser keeps the start of a frame between packets: after a seek it must start over.
++    if (mParser) {
++        openParser();
++    }
++    resetSoundState();
++    return C2_OK;
++}
++
++// lineage_aosp: why the sound of some files was noise, and what the functions below do.
++//
++// The component sent each input buffer to the decoder as one packet and took one decoded frame
++// back. That is right when the container gives whole frames, one per buffer (MP4, Matroska,
++// MPEG-TS through Android's extractors). An AVI file cuts its sound into pieces of its own: the
++// usual size is the sound of one video frame (1,668 bytes for 320 kbit/s at 23.976 pictures a
++// second), whatever the size of the codec's frames (1,280 bytes for AC-3 at 320 kbit/s), and
++// the first piece often holds half a second ("preload"). Media3's AviExtractor hands those
++// pieces on as they are. FFmpeg's decoder then got halves of frames ("incomplete frame",
++// "invalid bitstream id"), and when a piece held more than one frame it kept the rest, refused
++// the next piece (EAGAIN) and that piece was lost: the films' AC-3 sound was noise, MP2 was
++// nearly silent. FFmpeg's own players put such sound through the codec's parser first.
++//
++// Now: for AC-3, E-AC-3, MPEG audio and DTS (openParser) the input goes through FFmpeg's
++// parser, which gives whole frames; every frame the decoder returns is taken (receiveFrames);
++// and all the sound of one work goes out in one buffer with the time of its first sample
++// (sendSound). Times: a frame that begins at the start of an input buffer, the only one to
++// begin there, keeps the buffer's time, as before, also when the parser hands it on one buffer
++// later (AC-3's parser waits for the next frame's header), so that a gap in a recording's times
++// is passed on. Once frames did not line up with the buffers, the buffers' times belong to the
++// pieces, not to the frames (Media3 stamps an AVI's sound piece N with duration x N / pieces,
++// so the preload piece makes them wrong by up to its length), and the time of each frame is
++// counted from the first one, by its samples, as FFmpeg's AVI demuxer does by bytes. A flush or
++// a stop starts over (resetSoundState).
++
++void C2FFMPEGAudioDecodeComponent::openParser() {
++    closeParser();
++    switch (mCodecID) {
++        case AV_CODEC_ID_AC3:
++        case AV_CODEC_ID_EAC3:
++        case AV_CODEC_ID_MP1:
++        case AV_CODEC_ID_MP2:
++        case AV_CODEC_ID_MP3:
++        case AV_CODEC_ID_DTS:
++            break;
++        default:
++            return;
++    }
++    mParser = av_parser_init(mCodecID);
++    if (!mParser) {
++        ALOGW("openParser: FFmpeg has no parser for %s", avcodec_get_name(mCodecID));
++        return;
++    }
++    // The parser writes what it finds into a codec context; it gets one of its own, so that
++    // the decoder's stays as the decoder set it.
++    mParserCtx = avcodec_alloc_context3(NULL);
++    if (!mParserCtx) {
++        av_parser_close(mParser);
++        mParser = NULL;
++        return;
++    }
++    mParserCtx->codec_type = AVMEDIA_TYPE_AUDIO;
++    mParserCtx->codec_id = mCodecID;
++}
++
++void C2FFMPEGAudioDecodeComponent::closeParser() {
++    if (mParser) {
++        av_parser_close(mParser);
++        mParser = NULL;
++    }
++    if (mParserCtx) {
++        avcodec_free_context(&mParserCtx);
++    }
++}
++
++void C2FFMPEGAudioDecodeComponent::resetSoundState() {
++    mReassembled = false;
++    mHaveNextTs = false;
++    mNextTs = 0;
++    mAnchorTs = 0;
++    mAnchorSamples = 0;
++    mAnchorRate = 0;
++    mSound.clear();
++    mSoundTs = 0;
++}
++
++c2_status_t C2FFMPEGAudioDecodeComponent::decodePacket(
++        const uint8_t* data, int size, int64_t pts,
++        const std::unique_ptr<C2Work>& work, const std::shared_ptr<C2BlockPool>& pool) {
++    if (!mPacket) {
++        mPacket = av_packet_alloc();
++        if (!mPacket) {
++            ALOGE("decodePacket: oom for audio packet");
++            return C2_NO_MEMORY;
++        }
++    }
++    for (int attempt = 0; attempt < 2; attempt++) {
++        mPacket->data = const_cast<uint8_t*>(data);
++        mPacket->size = size;
++        mPacket->pts = pts;
++        mPacket->dts = pts;
++        int err = avcodec_send_packet(mCtx, mPacket);
++        av_packet_unref(mPacket);
++        if (err == AVERROR(EAGAIN) && attempt == 0) {
++            // The decoder still holds frames of an earlier packet: take them, then send again.
++            c2_status_t res = receiveFrames(work, pool);
++            if (res != C2_OK) {
++                return res;
++            }
++            continue;
++        }
++        if (err < 0 && err != AVERROR_EOF) {
++            // As before: a damaged packet is no reason to stop.
++            ALOGE("decodePacket: the decoder refused %d bytes: %s", size, av_err2str(err));
++        }
++        break;
++    }
++    return receiveFrames(work, pool);
++}
++
++c2_status_t C2FFMPEGAudioDecodeComponent::receiveFrames(
++        const std::unique_ptr<C2Work>& work, const std::shared_ptr<C2BlockPool>& pool) {
++    while (true) {
++        int err = avcodec_receive_frame(mCtx, mFrame);
++        if (err == AVERROR(EAGAIN) || err == AVERROR_EOF) {
++            return C2_OK;
++        }
++        if (err < 0) {
++            ALOGE("receiveFrames: failed to receive frame from decoder err = %d", err);
++            return C2_OK;
++        }
++        c2_status_t res = takeFrame(work, pool);
++        if (res != C2_OK) {
++            return res;
++        }
++    }
++}
++
++c2_status_t C2FFMPEGAudioDecodeComponent::takeFrame(
++        const std::unique_ptr<C2Work>& work, const std::shared_ptr<C2BlockPool>& pool) {
++#if DEBUG_FRAMES
++    ALOGD("takeFrame: pts=%" PRId64 " dts=%" PRId64 " ts=%" PRId64 " - sr=%d, ch=%d, fmt=%s, #=%d",
++          mFrame->pts, mFrame->pkt_dts, mFrame->best_effort_timestamp,
++          mFrame->sample_rate, mFrame->ch_layout.nb_channels, av_get_sample_fmt_name((enum AVSampleFormat)mFrame->format),
++          mFrame->nb_samples);
++#endif
++    if (mFrame->nb_samples <= 0 || mFrame->sample_rate <= 0) {
++        return C2_OK;
++    }
++    // Always target the sample format on output port. Even if we can trigger a config update
++    // for the sample format, Android does not support planar formats, so if the codec uses
++    // such format (e.g. AC3), conversion is needed. Technically we can limit the conversion to
++    // planer->packed, but that means Android would also do its own conversion to the wanted
++    // format on output port. To avoid double conversion, target directly the wanted format.
++
++    bool needConfigUpdate = (mFrame->sample_rate != mTargetSampleRate ||
++                             mFrame->ch_layout.nb_channels != mTargetChannels);
++    bool needResampling = (needConfigUpdate ||
++                           mFrame->format != mTargetSampleFormat ||
++                           // We only support sending audio data to Android in native order.
++                           mFrame->ch_layout.order != AV_CHANNEL_ORDER_NATIVE);
++
++    if (needConfigUpdate) {
++        ALOGD("process: audio params changed - sr=%d, ch=%d, fmt=%s => sr=%d, ch=%d, fmt=%s",
++              mTargetSampleRate, mTargetChannels, av_get_sample_fmt_name(mTargetSampleFormat),
++              mFrame->sample_rate, mFrame->ch_layout.nb_channels, av_get_sample_fmt_name(mTargetSampleFormat));
++
++        if (!mSound.empty()) {
++            // The sound decoded so far in this work has the old parameters: it goes out first,
++            // in a work of its own.
++            c2_status_t res = sendSound(work, pool, true);
++            if (res != C2_OK) {
++                return res;
++            }
++        }
++
++        C2StreamSampleRateInfo::output sampleRate(0u, mFrame->sample_rate);
++        C2StreamChannelCountInfo::output channelCount(0u, mFrame->ch_layout.nb_channels);
++        std::vector<std::unique_ptr<C2SettingResult>> failures;
++
++        c2_status_t err = mIntf->config({ &sampleRate, &channelCount }, C2_MAY_BLOCK, &failures);
++        if (err == C2_OK) {
++            work->worklets.front()->output.configUpdate.push_back(C2Param::Copy(sampleRate));
++            work->worklets.front()->output.configUpdate.push_back(C2Param::Copy(channelCount));
++            updateAudioParameters();
++        } else {
++            ALOGE("process: config update failed err = %d", err);
++            return C2_CORRUPTED;
++        }
++    }
++
++    // The time of this frame (see the comment above openParser). Counted times are the anchor's
++    // time plus the samples since the anchor, so that rounding does not add up.
++    int64_t ts;
++    bool newAnchor = true;
++    if (!mReassembled && mFrame->best_effort_timestamp != AV_NOPTS_VALUE) {
++        ts = mFrame->best_effort_timestamp;
++    } else if (mHaveNextTs && mAnchorRate == mFrame->sample_rate) {
++        ts = mNextTs;
++        newAnchor = false;
++    } else if (mHaveNextTs) {
++        ts = mNextTs;
++    } else if (mFrame->best_effort_timestamp != AV_NOPTS_VALUE) {
++        ts = mFrame->best_effort_timestamp;
++    } else {
++        ts = work->input.ordinal.timestamp.peekll();
++    }
++    if (newAnchor) {
++        mAnchorTs = ts;
++        mAnchorSamples = 0;
++        mAnchorRate = mFrame->sample_rate;
++    }
++    mAnchorSamples += mFrame->nb_samples;
++    mNextTs = mAnchorTs + av_rescale(mAnchorSamples, 1000000, mAnchorRate);
++    mHaveNextTs = true;
++    if (mSound.empty()) {
++        mSoundTs = ts;
++    }
++
++    int len = av_samples_get_buffer_size(NULL, mTargetChannels, mFrame->nb_samples, mTargetSampleFormat, 1);
++    if (len <= 0) {
++        ALOGE("process: no buffer size for #=%d", mFrame->nb_samples);
++        return C2_CORRUPTED;
++    }
++    size_t old = mSound.size();
++    mSound.resize(old + len);
++    if (needResampling) {
++        int samples = 0;
++        c2_status_t err = convertFrame(mSound.data() + old, &samples);
++        if (err != C2_OK) {
++            mSound.resize(old);
++            return err;
++        }
++        int got = av_samples_get_buffer_size(NULL, mTargetChannels, samples, mTargetSampleFormat, 1);
++        mSound.resize(old + (got > 0 ? got : 0));
++    } else {
++#if DEBUG_FRAMES
++        ALOGD("process: no audio conversion needed");
++#endif
++        // Only the samples: the plane's line size may be larger.
++        memcpy(mSound.data() + old, mFrame->data[0], len);
++    }
++    return C2_OK;
++}
++
++c2_status_t C2FFMPEGAudioDecodeComponent::sendSound(
++        const std::unique_ptr<C2Work>& work, const std::shared_ptr<C2BlockPool>& pool, bool asClone) {
++    std::shared_ptr<C2LinearBlock> block;
++    c2_status_t err = pool->fetchLinearBlock(mSound.size(), { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE }, &block);
++    if (err != C2_OK) {
++        ALOGE("process: failed to fetch linear block for %zu bytes err = %d", mSound.size(), err);
++        return C2_CORRUPTED;
++    }
++    C2WriteView wView = block->map().get();
++    err = wView.error();
++    if (err != C2_OK) {
++        ALOGE("process: write view map failed err = %d", err);
++        return C2_CORRUPTED;
++    }
++    memcpy(wView.data(), mSound.data(), mSound.size());
++    std::shared_ptr<C2Buffer> buffer = createLinearBuffer(std::move(block), 0, mSound.size());
++    int64_t ts = mSoundTs;
++    mSound.clear();
++    if (asClone) {
++        cloneAndSend(work->input.ordinal.frameIndex.peeku(), work,
++                     [buffer, ts](const std::unique_ptr<C2Work>& clone) {
++            clone->worklets.front()->output.flags = (C2FrameData::flags_t)0;
++            clone->worklets.front()->output.buffers.clear();
++            clone->worklets.front()->output.buffers.push_back(buffer);
++            clone->worklets.front()->output.ordinal = clone->input.ordinal;
++            clone->worklets.front()->output.ordinal.timestamp = ts;
++            clone->workletsProcessed = 1u;
++            clone->result = C2_OK;
++        });
++    } else {
++        work->worklets.front()->output.buffers.push_back(buffer);
++        work->worklets.front()->output.ordinal.timestamp = ts;
++    }
+     return C2_OK;
+ }
+ 
+@@ -493,7 +813,6 @@
+     bool eos = (work->input.flags & C2FrameData::FLAG_END_OF_STREAM);
+     C2ReadView rView = mDummyReadView;
+     bool hasInputBuffer = false;
+-    bool hasFrame = false;
+ 
+     if (! work->input.buffers.empty()) {
+         rView = work->input.buffers[0]->data().linearBlocks().front().map().get();
+@@ -546,110 +865,80 @@
+             }
+         }
+ 
+-        err = sendInputBuffer(&rView, work->input.ordinal.timestamp.peekll());
+-        if (err != C2_OK) {
+-            work->result = err;
+-            return;
+-        }
+-
+-        while (true) {
+-            hasFrame = false;
+-            err = receiveFrame(&hasFrame);
+-            if (err != C2_OK) {
+-                work->result = err;
+-                return;
+-            }
+-
+-            if (! hasFrame) {
+-                break;
+-            }
+-
+-#if DEBUG_FRAMES
+-            ALOGD("process: got frame pts=%" PRId64 " dts=%" PRId64 " ts=%" PRId64 " - sr=%d, ch=%d, fmt=%s, #=%d",
+-                  mFrame->pts, mFrame->pkt_dts, mFrame->best_effort_timestamp,
+-                  mFrame->sample_rate, mFrame->ch_layout.nb_channels, av_get_sample_fmt_name((enum AVSampleFormat)mFrame->format),
+-                  mFrame->nb_samples);
+-#endif
+-            // Always target the sample format on output port. Even if we can trigger a config update
+-            // for the sample format, Android does not support planar formats, so if the codec uses
+-            // such format (e.g. AC3), conversion is needed. Technically we can limit the conversion to
+-            // planer->packed, but that means Android would also do its own conversion to the wanted
+-            // format on output port. To avoid double conversion, target directly the wanted format.
+-
+-            bool needConfigUpdate = (mFrame->sample_rate != mTargetSampleRate ||
+-                                     mFrame->ch_layout.nb_channels != mTargetChannels);
+-            bool needResampling = (needConfigUpdate ||
+-                                   mFrame->format != mTargetSampleFormat ||
+-                                   // We only support sending audio data to Android in native order.
+-                                   mFrame->ch_layout.order != AV_CHANNEL_ORDER_NATIVE);
+-
+-            if (needConfigUpdate) {
+-                ALOGD("process: audio params changed - sr=%d, ch=%d, fmt=%s => sr=%d, ch=%d, fmt=%s",
+-                      mTargetSampleRate, mTargetChannels, av_get_sample_fmt_name(mTargetSampleFormat),
+-                      mFrame->sample_rate, mFrame->ch_layout.nb_channels, av_get_sample_fmt_name(mTargetSampleFormat));
+-
+-                if (work->worklets.front()->output.buffers.size() > 0) {
+-                    // Not sure if this would ever happen, nor how to handle it...
+-                    ALOGW("process: audio params changed with non empty output buffers pending");
++        // lineage_aosp: every byte of the input goes to the decoder (through FFmpeg's parser
++        // for the codecs that have one in openParser), every frame the decoder gives back is
++        // taken, and the work's output is all of that sound in one buffer (sendSound).
++        int64_t inTs = work->input.ordinal.timestamp.peekll();
++        mSound.clear();
++        if (mParser) {
++            const uint8_t* data = inSize ? rView.data() : NULL;
++            int left = inSize;
++            while (left > 0) {
++                uint8_t* frame = NULL;
++                int frameSize = 0;
++                int used = av_parser_parse2(mParser, mParserCtx, &frame, &frameSize,
++                                            data, left, inTs, inTs, 0);
++                if (used < 0) {
++                    break;
+                 }
+-
+-                C2StreamSampleRateInfo::output sampleRate(0u, mFrame->sample_rate);
+-                C2StreamChannelCountInfo::output channelCount(0u, mFrame->ch_layout.nb_channels);
+-                std::vector<std::unique_ptr<C2SettingResult>> failures;
+-
+-                err = mIntf->config({ &sampleRate, &channelCount }, C2_MAY_BLOCK, &failures);
+-                if (err == C2_OK) {
+-                    work->worklets.front()->output.configUpdate.push_back(C2Param::Copy(sampleRate));
+-                    work->worklets.front()->output.configUpdate.push_back(C2Param::Copy(channelCount));
+-                    updateAudioParameters();
+-                } else {
+-                    ALOGE("process: config update failed err = %d", err);
+-                    work->result = C2_CORRUPTED;
+-                    return;
++                if (frameSize > 0) {
++                    // The parser gives a frame the time of the input buffer it begins in (pts) and
++                    // where in that buffer it begins (offset). A frame that begins at the start of
++                    // a buffer is the container's own frame, with its own time. A frame with no
++                    // time (the second to begin in one buffer) or one that begins inside a buffer
++                    // means that the buffers are pieces, not frames, and so are their times.
++                    if (!mReassembled && (mParser->pts == AV_NOPTS_VALUE || mParser->offset != 0)) {
++                        mReassembled = true;
++                        ALOGI("process: input pieces are not whole frames; FFmpeg's parser puts the frames "
++                              "together, and the time of the sound is counted from %" PRId64 " us",
++                              mHaveNextTs ? mNextTs : inTs);
++                    }
++                    err = decodePacket(frame, frameSize, mParser->pts, work, pool);
++                    if (err != C2_OK) {
++                        work->result = err;
++                        return;
++                    }
+                 }
++                if (used == 0 && frameSize == 0) {
++                    break;
++                }
++                data += used;
++                left -= used;
+             }
+-
+-            std::shared_ptr<C2LinearBlock> block;
+-            int len = av_samples_get_buffer_size(NULL, mTargetChannels, mFrame->nb_samples, mTargetSampleFormat, 0);
+-
+-            err = pool->fetchLinearBlock(len, { C2MemoryUsage::CPU_READ, C2MemoryUsage::CPU_WRITE }, &block);
++            if (eos) {
++                // The parser still holds the last frame.
++                uint8_t* frame = NULL;
++                int frameSize = 0;
++                av_parser_parse2(mParser, mParserCtx, &frame, &frameSize, NULL, 0, inTs, inTs, 0);
++                if (frameSize > 0) {
++                    err = decodePacket(frame, frameSize, mParser->pts, work, pool);
++                    if (err != C2_OK) {
++                        work->result = err;
++                        return;
++                    }
++                }
++            }
++        } else if (inSize) {
++            err = decodePacket(rView.data(), inSize, inTs, work, pool);
+             if (err != C2_OK) {
+-                ALOGE("process: failed to fetch linear block for #=%d err = %d",
+-                      mFrame->nb_samples, err);
+-                work->result = C2_CORRUPTED;
++                work->result = err;
+                 return;
+             }
+-
+-            C2WriteView wView = block->map().get();
+-
+-            err = wView.error();
++        }
++        if (eos) {
++            // Whatever the decoder still holds.
++            err = decodePacket(NULL, 0, AV_NOPTS_VALUE, work, pool);
+             if (err != C2_OK) {
+-                ALOGE("process: write view map failed err = %d", err);
+-                work->result = C2_CORRUPTED;
++                work->result = err;
+                 return;
+             }
+-
+-            if (needResampling) {
+-                err = getOutputBuffer(&wView);
+-                if (err != C2_OK) {
+-                    work->result = err;
+-                    return;
+-                }
+-            }
+-            else {
+-#if DEBUG_FRAMES
+-                ALOGD("process: no audio conversion needed");
+-#endif
+-                memcpy(wView.data(), mFrame->data[0], mFrame->linesize[0]);
+-            }
+-
+-            std::shared_ptr<C2Buffer> buffer = createLinearBuffer(std::move(block), 0, len);
+-
+-            work->worklets.front()->output.buffers.push_back(buffer);
+-            if (mFrame->best_effort_timestamp != AV_NOPTS_VALUE) {
+-                work->worklets.front()->output.ordinal.timestamp = mFrame->best_effort_timestamp;
++        }
++        if (!mSound.empty()) {
++            err = sendSound(work, pool, false);
++            if (err != C2_OK) {
++                work->result = err;
++                return;
+             }
+-            break;
+         }
+     }
+ #if DEBUG_FRAMES
+--- a/C2FFMPEGAudioDecodeComponent.h
++++ b/C2FFMPEGAudioDecodeComponent.h
+@@ -17,6 +17,7 @@
+ #ifndef C2_FFMPEG_AUDIO_DECODE_COMPONENT_H
+ #define C2_FFMPEG_AUDIO_DECODE_COMPONENT_H
+ 
++#include <vector>
+ #include <SimpleC2Component.h>
+ #include "C2FFMPEGCommon.h"
+ #include "C2FFMPEGAudioDecodeInterface.h"
+@@ -52,8 +53,21 @@
+     c2_status_t processCodecConfig(C2ReadView* inBuffer);
+     c2_status_t sendInputBuffer(C2ReadView* inBuffer, int64_t timestamp);
+     c2_status_t receiveFrame(bool* hasFrame);
+-    c2_status_t getOutputBuffer(C2WriteView* outBuffer);
++    c2_status_t convertFrame(uint8_t* out, int* outSamples);
+     void updateAudioParameters();
++    // lineage_aosp: sound that is not cut at frame boundaries (AVI), and every frame of a packet
++    void openParser();
++    void closeParser();
++    void resetSoundState();
++    c2_status_t decodePacket(const uint8_t* data, int size, int64_t pts,
++                             const std::unique_ptr<C2Work>& work,
++                             const std::shared_ptr<C2BlockPool>& pool);
++    c2_status_t receiveFrames(const std::unique_ptr<C2Work>& work,
++                              const std::shared_ptr<C2BlockPool>& pool);
++    c2_status_t takeFrame(const std::unique_ptr<C2Work>& work,
++                          const std::shared_ptr<C2BlockPool>& pool);
++    c2_status_t sendSound(const std::unique_ptr<C2Work>& work,
++                          const std::shared_ptr<C2BlockPool>& pool, bool asClone);
+ 
+ private:
+     const C2FFMPEGComponentInfo* mInfo;
+@@ -72,6 +86,17 @@
+     int mTargetChannels;
+     // Misc
+     CodecHelper* mCodecHelper;
++    // lineage_aosp: FFmpeg's parser for codecs whose packets a container may cut anywhere
++    AVCodecParserContext* mParser = nullptr;
++    AVCodecContext* mParserCtx = nullptr;
++    bool mReassembled = false;      // a frame was put together from pieces, or a piece held several
++    bool mHaveNextTs = false;       // mNextTs: where the sound decoded so far ends
++    int64_t mNextTs = 0;
++    int64_t mAnchorTs = 0;          // counted times: mAnchorTs + mAnchorSamples at mAnchorRate
++    int64_t mAnchorSamples = 0;
++    int mAnchorRate = 0;
++    std::vector<uint8_t> mSound;    // the sound decoded for the current work
++    int64_t mSoundTs = 0;           // and the time of its first sample
+ };
+ 
+ } // namespace android
+--- a/C2FFMPEGComponentStore.cpp
++++ b/C2FFMPEGComponentStore.cpp
+@@ -153,7 +153,15 @@
+                 // Hardware decoding only: a codec that the GPU does not decode is left to the
+                 // platform's own software decoders (all of them on a machine without a VA-API
+                 // driver, such as a VM).
+-                if (!ffmpeg_vaapi_can_decode(kFFMPEGVideoComponents[i].codecID)) {
++                //
++                // lineage_aosp: except MPEG-4 Part 2 (Xvid, DivX), which FFmpeg decodes in
++                // software: Android's own decoder (c2.android.mpeg4.decoder) has no B-frames
++                // ("B-VOP not supported" in frameworks/av/media/module/codecs/m4v_h263) and shows
++                // the neighbouring I or P picture in place of each, so most Xvid films play with
++                // a picture that jumps back and forth. The GPUs i965 drives have no MPEG-4 Part 2
++                // decoding.
++                if (kFFMPEGVideoComponents[i].codecID != AV_CODEC_ID_MPEG4 &&
++                        !ffmpeg_vaapi_can_decode(kFFMPEGVideoComponents[i].codecID)) {
+                     continue;
+                 }
+ #endif
+--- a/C2FFMPEGVideoDecodeComponent.cpp
++++ b/C2FFMPEGVideoDecodeComponent.cpp
+@@ -18,6 +18,7 @@
+ #include <android-base/properties.h>
+ #include <log/log.h>
+ #include <algorithm>
++#include <cinttypes>
+ 
+ #include <SimpleC2Interface.h>
+ #include "C2FFMPEGVideoDecodeComponent.h"
+@@ -195,6 +196,7 @@
+     mEOSSignalled = false;
+     mExtradataReady = false;
+     mPendingWorkQueue.clear();
++    resetTimestampOrder();
+ }
+ 
+ c2_status_t C2FFMPEGVideoDecodeComponent::processCodecConfig(C2ReadView* inBuffer) {
+@@ -464,6 +466,48 @@
+     }
+ }
+ 
++// lineage_aosp: input timestamps in decode order.
++//
++// A picture comes out with the frame index of the packet it was decoded from (its pts here), and
++// it is given that work's timestamp. That is right when the timestamps are presentation times
++// (MP4, Matroska, MPEG-TS). An AVI file has none: Media3's AviExtractor stamps chunk N with
++// N x frame duration, in the order the chunks are stored, which is decode order. With B-frames
++// (decode I0 P3 B1 B2, display I0 B1 B2 P3) the pictures then come out with timestamps 0 2 3 1,
++// and the work of every P-frame is dropped as "earlier than a picture already out" before its
++// picture arrives (prunePendingWorksUntil). Android's own MPEG-4 decoder has no B-frames at all.
++//
++// Such input is recognised by its timestamps: in a stream whose decoder reorders pictures
++// (has_b_frames), presentation times go down at the first B-frame, before any picture that
++// needs reordering comes out; decode-order times never go down. For such a stream each picture
++// takes the earliest timestamp not yet used, in the order the pictures come out (display order):
++// 0 1 2 3. Packets that never give a picture (a not-coded VOP, a frame the decoder dropped) would
++// shift every later picture one frame early; such a packet is recognised when an I or P picture
++// decoded after it comes out, and its timestamp is skipped then. Every flush starts over.
++void C2FFMPEGVideoDecodeComponent::noteInput(const std::unique_ptr<C2Work>& work) {
++    uint64_t ts = work->input.ordinal.timestamp.peeku();
++    if (mHaveLastInputTs && ts < mLastInputTs && !mPresentationOrder) {
++        mPresentationOrder = true;
++        if (mDecodeOrderLogged) {
++            ALOGI("input timestamps went down: presentation times after all");
++        }
++    }
++    mLastInputTs = ts;
++    mHaveLastInputTs = true;
++    if (!mPresentationOrder) {
++        mUndecoded.insert(work->input.ordinal.frameIndex.peeku());
++    }
++}
++
++bool C2FFMPEGVideoDecodeComponent::decodeOrderTimestamps() const {
++    return !mPresentationOrder && mCtx && mCtx->has_b_frames > 0;
++}
++
++void C2FFMPEGVideoDecodeComponent::resetTimestampOrder() {
++    mPresentationOrder = false;
++    mHaveLastInputTs = false;
++    mUndecoded.clear();
++}
++
+ c2_status_t C2FFMPEGVideoDecodeComponent::onInit() {
+     ALOGD("onInit");
+     return initDecoder();
+@@ -471,6 +515,7 @@
+ 
+ c2_status_t C2FFMPEGVideoDecodeComponent::onStop() {
+     ALOGD("onStop");
++    resetTimestampOrder();
+     return C2_OK;
+ }
+ 
+@@ -497,6 +542,10 @@
+         avcodec_flush_buffers(mCtx);
+         mEOSSignalled = false;
+     }
++    // lineage_aosp: the flush returned every pending work to the client, so their entries are
++    // stale; one left at the front would take the next picture in decode-order mode.
++    mPendingWorkQueue.clear();
++    resetTimestampOrder();
+     return C2_OK;
+ }
+ 
+@@ -566,7 +615,59 @@
+ 
+         buffer->setInfo(mIntf->getPixelFormatInfo());
+ 
+-        if (work && c2_cntr64_t(mFrame->best_effort_timestamp) == work->input.ordinal.frameIndex) {
++        bool decodeOrder = decodeOrderTimestamps();
++        if (!decodeOrder) {
++            mUndecoded.clear();
++        }
++        if (decodeOrder) {
++            // lineage_aosp: see noteInput.
++            if (!mDecodeOrderLogged) {
++                ALOGI("input timestamps in decode order: pictures take them in the order they come out");
++                mDecodeOrderLogged = true;
++            }
++            // The packet a picture was decoded from: its frame index, sent as its pts.
++            int64_t ts = mFrame->best_effort_timestamp;
++            uint64_t source = (uint64_t)ts;
++            mUndecoded.erase(source);
++            enum AVPictureType type = mFrame->pict_type;
++            if (ts != AV_NOPTS_VALUE &&
++                (type == AV_PICTURE_TYPE_I || type == AV_PICTURE_TYPE_P || type == AV_PICTURE_TYPE_S ||
++                 type == AV_PICTURE_TYPE_SI || type == AV_PICTURE_TYPE_SP)) {
++                // Every packet decoded before an I or P picture has its picture shown before
++                // it, so has given it already: one that has not gives none.
++                int dead = 0;
++                while (!mUndecoded.empty() && *mUndecoded.begin() < source) {
++                    mUndecoded.erase(mUndecoded.begin());
++                    dead++;
++                }
++                for (; dead > 0 && !mPendingWorkQueue.empty(); dead--) {
++                    ALOGD("outputFrame: a packet gave no picture; its timestamp %" PRIu64 " is skipped",
++                          mPendingWorkQueue.front().second);
++                    finish(mPendingWorkQueue.front().first, fillEmptyWork);
++                    mPendingWorkQueue.pop_front();
++                }
++            }
++            auto fill = [buffer, &configUpdate](const std::unique_ptr<C2Work>& w) {
++                w->worklets.front()->output.configUpdate = std::move(configUpdate);
++                w->worklets.front()->output.flags = (C2FrameData::flags_t)0;
++                w->worklets.front()->output.buffers.clear();
++                w->worklets.front()->output.buffers.push_back(buffer);
++                w->worklets.front()->output.ordinal = w->input.ordinal;
++                w->workletsProcessed = 1u;
++                w->result = C2_OK;
++            };
++            if (!mPendingWorkQueue.empty()) {
++                // The earliest timestamp still free is that of the oldest pending work (the
++                // queue is sorted by timestamp, which here is also the order of input).
++                uint64_t index = mPendingWorkQueue.front().first;
++                mPendingWorkQueue.pop_front();
++                finish(index, fill);
++            } else if (work && work->workletsProcessed == 0u) {
++                fill(work);
++            } else {
++                ALOGW("outputFrame: no timestamp left for a picture; dropped");
++            }
++        } else if (work && c2_cntr64_t(mFrame->best_effort_timestamp) == work->input.ordinal.frameIndex) {
+             prunePendingWorksUntil(work);
+             work->worklets.front()->output.configUpdate = std::move(configUpdate);
+             work->worklets.front()->output.buffers.clear();
+@@ -666,6 +767,10 @@
+             }
+         }
+ 
++        if (inSize) {
++            noteInput(work);
++        }
++
+         bool inputConsumed = false;
+         bool outputAvailable = true;
+         bool hasPicture = false;
+--- a/C2FFMPEGVideoDecodeComponent.h
++++ b/C2FFMPEGVideoDecodeComponent.h
+@@ -18,6 +18,7 @@
+ #define C2_FFMPEG_VIDEO_DECODE_COMPONENT_H
+ 
+ #include <deque>
++#include <set>
+ #include <utility>
+ #include <SimpleC2Component.h>
+ #include "C2FFMPEGCommon.h"
+@@ -66,6 +67,9 @@
+     void pushPendingWork(const std::unique_ptr<C2Work>& work);
+     void popPendingWork(const std::unique_ptr<C2Work>& work);
+     void prunePendingWorksUntil(const std::unique_ptr<C2Work>& work);
++    void noteInput(const std::unique_ptr<C2Work>& work);
++    bool decodeOrderTimestamps() const;
++    void resetTimestampOrder();
+ 
+ private:
+     const C2FFMPEGComponentInfo* mInfo;
+@@ -80,6 +84,12 @@
+     bool mExtradataReady;
+     bool mEOSSignalled;
+     std::deque<PendingWork> mPendingWorkQueue;
++    // lineage_aosp: input timestamps in decode order (an AVI file); see noteInput.
++    bool mPresentationOrder = false;
++    bool mHaveLastInputTs = false;
++    uint64_t mLastInputTs = 0;
++    bool mDecodeOrderLogged = false;
++    std::set<uint64_t> mUndecoded;
+ #ifdef FFMPEG_CODEC2_VAAPI
+     FFmpegVaapiCopy* mVaapiCopy = nullptr;
+ #endif
+--- a/C2FFMPEGVideoDecodeInterface.cpp
++++ b/C2FFMPEGVideoDecodeInterface.cpp
+@@ -213,6 +213,40 @@
+                     .withSetter(ProfileLevelSetter, mSize)
+                     .build());
+         }
++
++        // lineage_aosp: MPEG-4 Part 2 had no profile and level, so Android's MediaCodecInfo took
++        // level 0 of the Simple profile (176x144 at 15 pictures a second) as this decoder's
++        // limit, and a player that checks the size would choose Android's own decoder, which
++        // has no B-frames. The levels of Android's own (C2SoftMpeg4Dec: Simple up to level 6,
++        // 1280x720 at 30) and the Advanced Simple profile of Xvid and DivX, which FFmpeg decodes
++        // too. Android takes the last level for every profile and knows Advanced Simple up to
++        // level 5 only: it logs "Unrecognized profile/level" for Advanced Simple level 6 and
++        // uses the Simple profile's limits.
++        if (strcasecmp(componentInfo->mediaType, MEDIA_MIMETYPE_VIDEO_MPEG4) == 0) {
++            addParameter(
++                    DefineParam(mProfileLevel, C2_PARAMKEY_PROFILE_LEVEL)
++                    .withDefault(new C2StreamProfileLevelInfo::input(0u,
++                            C2Config::PROFILE_MP4V_ADVANCED_SIMPLE, C2Config::LEVEL_MP4V_5))
++                    .withFields({
++                        C2F(mProfileLevel, profile).oneOf({
++                                C2Config::PROFILE_MP4V_SIMPLE,
++                                C2Config::PROFILE_MP4V_ADVANCED_SIMPLE}),
++                        C2F(mProfileLevel, level).oneOf({
++                                C2Config::LEVEL_MP4V_0,
++                                C2Config::LEVEL_MP4V_0B,
++                                C2Config::LEVEL_MP4V_1,
++                                C2Config::LEVEL_MP4V_2,
++                                C2Config::LEVEL_MP4V_3,
++                                C2Config::LEVEL_MP4V_3B,
++                                C2Config::LEVEL_MP4V_4,
++                                C2Config::LEVEL_MP4V_4A,
++                                C2Config::LEVEL_MP4V_5,
++                                C2Config::LEVEL_MP4V_6,
++                        })
++                    })
++                    .withSetter(ProfileLevelSetter, mSize)
++                    .build());
++        }
+     }
+ 
+     C2ChromaOffsetStruct locations[1] = { C2ChromaOffsetStruct::ITU_YUV_420_0() };
+--- a/ffmpeg_utils/ffmpeg_hwaccel.c
++++ b/ffmpeg_utils/ffmpeg_hwaccel.c
+@@ -4,6 +4,9 @@
+ #include <cutils/properties.h>
+ 
+ #include "ffmpeg_hwaccel.h"
++#ifdef FFMPEG_CODEC2_VAAPI
++#include "ffmpeg_vaapi.h"
++#endif
+ #include "libavutil/opt.h"
+ #include "libavutil/pixdesc.h"
+ 
+@@ -16,6 +19,16 @@
+         return 0;
+     }
+ 
++#ifdef FFMPEG_CODEC2_VAAPI
++    // lineage_aosp: a codec that the GPU does not decode (MPEG-4 Part 2 on i965) is decoded in
++    // software from the start, with FFmpeg's threads: a VA-API device would only make FFmpeg try
++    // the GPU at every stream, fail, and decode in one thread (thread_count = 1 below).
++    if (!ffmpeg_vaapi_can_decode(avctx->codec_id)) {
++        ALOGD("ffmpeg_hwaccel_init: the GPU does not decode %s: software", codec->name);
++        return 0;
++    }
++#endif
++
+     // Find a working HW configuration for this codec.
+     for (int i = 0;; i++) {
+         const AVCodecHWConfig* config = avcodec_get_hw_config(codec, i);
