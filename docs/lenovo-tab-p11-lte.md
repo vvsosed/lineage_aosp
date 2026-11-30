@@ -64,8 +64,9 @@ Google's services; microG stands in for them, as in the notebook's car image. De
   permissions (location, notifications, ...) and the battery-saving exemption of
   `device/local/apps/google`. `install_project_apps` puts them into the tree for every build
   **when all three of microG's two files and the Google Maps file are in `~/aosp/apps`**
-  (the notebook's car image needs Maps; with one file missing the tablet builds without
-  microG too). Google's signature is granted although `ro.debuggable` is 0: LineageOS's
+  (the notebook's car image needs Maps); with one missing the tablet's build stops with an
+  error (`device/lenovo/J606L/microg.mk`), because an image without microG would leave the
+  installed Maps and YouTube without Google's services. Google's signature is granted although `ro.debuggable` is 0: LineageOS's
   `MicrogUtils` asks the native `isDebuggable()`, which the userdebug build compiles in.
   microG is the network and fused location provider, without an online service (as on the
   notebook: neither of its built-in services knew the area there); the tablet has GPS.
@@ -90,18 +91,25 @@ scripts/tab-apps.sh              # adb install -r of what is newer than the tabl
 
 Per app it takes the newest `*.apk` by version sort and installs it only when its checksum is
 in `SHA256SUMS`, its package is the app's and one of its signing certificates has the pinned
-SHA-256; an app whose installed version is the same or newer is left alone (Aurora Store
+SHA-256 (the verified signers come from `scripts/apk-signers.java`, which runs the build's
+apksig; `apksigner verify --print-certs` is not parsed, because its text also prints the
+certificate's subject, which the APK's maker chooses and which may hold a line break: a
+forged APK with a made-up "SHA-256 digest" line in its subject passed the first version);
+an app whose installed version is the same or newer is left alone (Aurora Store
 updates them on the tablet). Nothing is uninstalled or cleared, so a run after a factory reset
 or with newer files is safe. One line per app (`installed`, `up to date`, `REFUSED: ...`,
 `FAILED: ...`); the exit code is the number refused or failed. It chooses the one J606L on adb
 (the user's phone may be on adb too) or `TAB_SERIAL`, which must be a J606L; the serial is not
-printed. A new file: put it into its folder, check its certificate (`apksigner verify
---print-certs`), then `sha256sum *.apk > SHA256SUMS` there.
+printed. A new file: put it into its folder, check its certificates (`java -cp
+~/aosp/out/host/linux-x86/framework/apksigner.jar scripts/apk-signers.java FILE`), then
+`sha256sum *.apk > SHA256SUMS` there. **The `googlemaps` folder also feeds the notebook's car
+image**: put only a "universal" Maps file there (x86_64 and arm64).
 
 Maps and YouTube are not system apps here, so they ask for location and notifications at
 their first start. Tests (outside git): `~/aosp/logs/tab-apps-2026-11-30/tests/`
 (`test-install-project-apps.sh`, run in the container: `unzip` is there only;
-`test-microg-image.sh` on the build output; `test-tab-apps.sh` with a stand-in adb;
+`test-microg-image.sh` on the build output; `test-microg-mk.sh`; `test-tab-apps.sh` with a
+stand-in adb; `test-tab-apps-real-signers.sh` with the real tools and a forged APK;
 `microgcheck.sh` and `appstart.sh` on the tablet).
 
 ## The way back to Lenovo's firmware

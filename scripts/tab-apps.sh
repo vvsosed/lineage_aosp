@@ -17,7 +17,14 @@ exec < /dev/null   # adb passes its standard input to the device
 
 ADB="${ADB:-adb}"
 TAB_APPS="${TAB_APPS:-$HOME/aosp/apps}"
-APKSIGNER="${APKSIGNER:-$HOME/aosp/out/host/linux-x86/bin/apksigner}"
+APKSIGNER_JAR="${APKSIGNER_JAR:-$HOME/aosp/out/host/linux-x86/framework/apksigner.jar}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# The verified signers of an APK, "<scheme> <sha256>" per line (scripts/apk-signers.java, which
+# says why apksigner's printed text is not used). APK_SIGNERS replaces it in the tests.
+apk_signers() {
+    if [[ -n "${APK_SIGNERS:-}" ]]; then "$APK_SIGNERS" "$1"
+    else java -cp "$APKSIGNER_JAR" "$here/apk-signers.java" "$1"; fi
+}
 AAPT2="${AAPT2:-$HOME/aosp/out/host/linux-x86/bin/aapt2}"
 die() { echo "ERROR: $*" >&2; exit 100; }
 
@@ -47,7 +54,9 @@ serial="${TAB_SERIAL:-}"
 if [[ -z "$serial" ]]; then
     tabs=()
     while read -r s; do
-        [[ "$("$ADB" -s "$s" shell getprop ro.product.device 2>/dev/null | tr -d '\r')" == J606L ]] && tabs+=("$s")
+        # </dev/null: adb hands its standard input to the device, which would read the rest of
+        # the device list that this loop reads (the tablet's line, when the phone comes first).
+        [[ "$("$ADB" -s "$s" shell getprop ro.product.device 2>/dev/null </dev/null | tr -d '\r')" == J606L ]] && tabs+=("$s")
     done < <("$ADB" devices 2>/dev/null | awk 'NR > 1 && $2 == "device" { print $1 }')
     (( ${#tabs[@]} == 1 )) || die "${#tabs[@]} J606L devices on adb; connect one, or set TAB_SERIAL"
     serial="${tabs[0]}"
@@ -72,10 +81,10 @@ for e in "${APPS[@]}"; do
     [[ -n "$sum" ]] || { refuse "$app" "$name is not in $dir/SHA256SUMS"; continue; }
     [[ "$(sha256sum "$apk" | cut -d' ' -f1)" == "$sum" ]] || { refuse "$app" "$name does not match its checksum"; continue; }
 
-    if ! certs="$("$APKSIGNER" verify --print-certs "$apk" 2>/dev/null)"; then
-        refuse "$app" "$name does not verify (apksigner)"; continue
+    if ! certs="$(apk_signers "$apk" 2>/dev/null)"; then
+        refuse "$app" "$name does not verify (apksig)"; continue
     fi
-    grep -q -E "certificate SHA-256 digest: $pin\$" <<<"$certs" \
+    grep -q -x -E "v[0-9.]+ $pin" <<<"$certs" \
         || { refuse "$app" "$name is not signed with the pinned certificate ${pin:0:16}…"; continue; }
 
     badging="$("$AAPT2" dump badging "$apk" 2>/dev/null | head -n 1)"
