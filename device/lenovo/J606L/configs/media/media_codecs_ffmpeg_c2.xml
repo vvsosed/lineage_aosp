@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- lineage_aosp: the codecs of LineageOS's FFmpeg Codec2 service (external/ffmpeg_codec2,
+     the vendor APEX com.android.hardware.media.c2.ffmpeg) that this tablet lacks, installed as
+     /product/etc/media_codecs_c2.xml (device.mk says why there).
+
+     A Codec2 component is listed only when its store and this file both name it, so the store's
+     other components stay unlisted: H.264, HEVC and VP9 stay with Qualcomm's hardware decoders
+     (OMX.qcom.*), and VP8, AV1, H.263, AAC, MP3, FLAC and Vorbis with Android's own (c2.android.*).
+     The store ranks its components 0x110, ahead of Android's 0x200, so the five below come first.
+
+     FFmpeg decodes them on the processor (NEON, its own threads; no hardware acceleration on
+     arm64): software-codec. Entries as in the notebook's list
+     (device/mainline/common/optional/media-c2-hal_ffmpeg). -->
+<MediaCodecs>
+    <Decoders>
+        <!-- AC-3 (the sound of most DVD rips and Xvid films), ALAC and MPEG audio layer II:
+             Android has no decoder for any of them. -->
+        <MediaCodec name="c2.ffmpeg.ac3.decoder"    type="audio/ac3" >
+            <Alias name="OMX.ffmpeg.ac3.decoder" />
+            <Attribute name="software-codec" />
+            <Limit name="channel-count" max="8" />
+            <Limit name="sample-rate" ranges="8000-192000" />
+        </MediaCodec>
+        <MediaCodec name="c2.ffmpeg.alac.decoder"   type="audio/alac" >
+            <Alias name="OMX.ffmpeg.alac.decoder" />
+            <Attribute name="software-codec" />
+            <Limit name="channel-count" max="8" />
+            <Limit name="sample-rate" ranges="8000-192000" />
+        </MediaCodec>
+        <MediaCodec name="c2.ffmpeg.mp2.decoder"    type="audio/mpeg-L2">
+            <Alias name="OMX.ffmpeg.mp2.decoder" />
+            <Attribute name="software-codec" />
+            <Limit name="channel-count" max="8" />
+            <Limit name="sample-rate" ranges="8000-192000" />
+        </MediaCodec>
+
+        <!-- MPEG-2 (DVD rips, TV recordings): the tablet has no decoder for it at all. -->
+        <MediaCodec name="c2.ffmpeg.mpeg2.decoder"  type="video/mpeg2">
+            <Alias name="OMX.ffmpeg.mpeg2.decoder" />
+            <Attribute name="software-codec" />
+            <Limit name="size" min="2x2" max="1920x1088" />
+            <Limit name="alignment" value="2x2" />
+            <Feature name="adaptive-playback" />
+        </MediaCodec>
+        <!-- MPEG-4 Part 2 (Xvid, DivX) with B-frames, which Android's own decoder lacks
+             (c2.android.mpeg4.decoder decodes the first picture of a packed packet and drops the
+             B-frame: a picture that comes late or jumps). -->
+        <MediaCodec name="c2.ffmpeg.mpeg4.decoder"  type="video/mp4v-es">
+            <Alias name="OMX.ffmpeg.mpeg4.decoder" />
+            <Attribute name="software-codec" />
+            <Limit name="size" min="2x2" max="2048x2048" />
+            <Limit name="alignment" value="2x2" />
+            <Feature name="adaptive-playback" />
+        </MediaCodec>
+    </Decoders>
+</MediaCodecs>

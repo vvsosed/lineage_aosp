@@ -245,6 +245,26 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/configs/media/media_profiles.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles.xml \
     $(LOCAL_PATH)/configs/media/media_profiles_vendor.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_vendor.xml
 
+# Media: LineageOS's FFmpeg Codec2 service (external/ffmpeg_codec2) for what this tablet has no
+# decoder for: Xvid/DivX with B-frames (Android's own MPEG-4 decoder drops them), MPEG-2, AC-3,
+# ALAC and MPEG audio layer II. The service is AIDL only, and Android 17 talks AIDL to Codec2
+# stores only when media.c2.hal.selection is aidl on a vendor older than 202404
+# (frameworks/av/media/codec2/hal/common/HalSelection.cpp; ro.vendor.api_level is 29 here).
+# Android's own software store answers both ways; OMX (Qualcomm's decoders) is not affected.
+PRODUCT_PACKAGES += \
+    com.android.hardware.media.c2.ffmpeg
+
+PRODUCT_VENDOR_PROPERTIES += \
+    media.c2.hal.selection=aidl
+
+# Which of the store's components Android lists: only the five above (the file says why). In
+# /product, not /vendor: the family's module media_codecs_ffmpeg_c2.xml
+# (device/mainline/common/optional/media-c2-hal_ffmpeg) installs vendor/etc/media_codecs_c2.xml
+# for every product, and two installs of one path stop the build. Codec2InfoBuilder looks in
+# /product/etc first.
+PRODUCT_COPY_FILES += \
+    $(LOCAL_PATH)/configs/media/media_codecs_ffmpeg_c2.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/media_codecs_c2.xml
+
 # Overlays
 PRODUCT_ENFORCE_RRO_TARGETS := *
 PRODUCT_PACKAGES += \
