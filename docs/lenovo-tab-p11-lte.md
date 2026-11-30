@@ -133,21 +133,42 @@ the tablet has LineageOS's FFmpeg Codec2 service, as the notebook has (design an
 - **Which components Android lists**: only those named both by the store and by
   `/product/etc/media_codecs_c2.xml` (`configs/media/media_codecs_ffmpeg_c2.xml`): Xvid/DivX,
   MPEG-2, AC-3, ALAC and MP2, each marked software. The store's H.264, HEVC, VP8, VP9, AV1,
-  H.263, AAC, MP3, FLAC and Vorbis stay unlisted, so they cannot take formats from Qualcomm or
-  Android. In `/product`, because the family's own list module installs
+  H.263, AAC, MP3, FLAC and Vorbis stay unlisted: the store ranks its components 0x110, ahead of
+  Android's own (0x200), so a listed one would take its format from Android's decoder;
+  Qualcomm's hardware decoders rank 0x100 (`OmxInfoBuilder.cpp`) and would stay first for
+  H.264, HEVC and VP9 even then. In `/product`, because the family's own list module installs
   `vendor/etc/media_codecs_c2.xml` for every product.
 - Measured on the tablet (tests outside git in `~/aosp/logs/tab-ffmpeg-2026-11-30/tests/`, results
   next to them): the 66 codecs of before plus exactly the five (with their `OMX.ffmpeg.*` aliases);
   `OMX.qcom.*` still first for H.264, HEVC and VP9, `c2.ffmpeg.mpeg4.decoder` first for MPEG-4; an
   Xvid test clip with B-frames: 240 of 240 pictures in order, with the file's timestamps and with
-  an AVI's (Android's own decoder: 239 out of order); MPEG-2, AC-3 5.1 and MP2 decoded; Android's
-  MP3, H.264 and VP8 decoders and both H.264 encoders (Qualcomm's, which the camera takes, and
-  Android's) work as before, H.264's output bit-identical; no crash, no SELinux refusal. The user's
+  an AVI's (Android's own decoder: 239 out of order); after a seek in the middle (flush, then the
+  key frame before 70 % of the clip) every picture in order and its time within 1 ms of its
+  frame number's, for Xvid with the file's timestamps, real Xvid (libxvid, closed groups of
+  pictures like the user's films) with an AVI's, and MPEG-2 in a transport stream; MPEG-2 in
+  order; AC-3 5.1 and MP2 decoded, and ALAC from an MP4 (the format the notebook's first build
+  got wrong); Android's MP3 and AAC decoders, its AAC encoder (the first in the list, which the
+  camera takes for sound), its H.264 and VP8 decoders and both H.264 encoders (Qualcomm's,
+  which the camera takes for the picture, and Android's) work as before, H.264's output
+  bit-identical; `android.media.MediaPlayer`, which decodes in mediaserver (and mediaserver no
+  longer sets up its HIDL thread pool once AIDL is selected, `main_mediaserver.cpp`), played an
+  H.264 clip with Qualcomm's decoder (150 of 150 pictures) and an MP3 to its end; no crash of
+  the service, no SELinux refusal for it. The user's
   playback: VLC on `c2.ffmpeg.mpeg4.decoder` with no late picture, Gallery on
   `c2.ffmpeg.mpeg4.decoder` and `c2.ffmpeg.ac3.decoder` with sound, YouTube on Qualcomm's VP9.
 - **The way back** without the service: `~/aosp/tab/rollback-20261130/` holds the nine slot-a
-  images of the build before it (with `SHA256SUMS`); write all nine (the tablet has no root to
-  unset the property by hand).
+  images of the build output before it (with `SHA256SUMS`); write all nine. That set was never
+  booted as a whole: the tablet then ran its `vendor` of 10:45 UTC (the same files but for the
+  `build.prop` dates and one library's build ID) and the install's `dtbo` and `vbmeta`. Setting
+  the property back by hand would need root (only the debug boot image gives it) and would last
+  until the next boot.
+- **Known limit, measured**: an MPEG-4 Part 2 file with open groups of pictures (B-frames right
+  after a key frame that refer back to the frame before it; FFmpeg's own `mpeg4` encoder makes
+  them, real Xvid does not by default) in an AVI played in Gallery: after a seek FFmpeg drops
+  those B-frames (their earlier reference is gone), their timestamps stay unused, and every
+  later picture takes one two frames early: the picture runs 83 ms ahead of the sound until the
+  next seek. Media3 stamps AVI chunks by their place in the file, so only this pairing has it
+  (the same code runs on the notebook). Not fixed. The user's two films have closed groups.
 - Not done: DivX 3, E-AC-3, DTS, TrueHD (FFmpeg has them, the list does not name them); raw
   `.ac3` files (no Android extractor reads them).
 
@@ -239,7 +260,7 @@ The faults, in the order they appeared:
 bring-up; until 2026-11-30 `container.sh` did not pass it into the container, so it did
 nothing. Every image on the tablet is built without it.
 
-## State of the tablet (2026-11-30, 06:31 UTC)
+## State of the tablet (2026-11-30, last change 14:37 UTC)
 
 Slot a: `system`, `system_ext`, `product`, `vendor`, `vbmeta_system` of the build of
 00:07 UTC on 2026-11-30 (`ro.build.date` Mon Nov 30 00:09:18 UTC 2026), and since 06:15 UTC
@@ -276,6 +297,14 @@ as the shell user only (USB debugging stayed allowed for this PC), SELinux enfor
 debug image**, as `MicrogUtils`'s compiled-in check predicted; `tab-check.sh` 0 problems (the
 sound card and the kernel's battery capacity unreadable to the shell, as with every own boot
 image); the five apps still installed.
+
+**Since 14:37 UTC on 2026-11-30** (the FFmpeg codec service, section "Video and sound formats"):
+all nine slot-a images (`boot`, `dtbo`, `vbmeta`, `vbmeta_system`, `recovery`, `system`,
+`system_ext`, `product`, `vendor`) of the build of 14:21 UTC (`ro.build.date` Mon Nov 30
+14:06:11 UTC 2026), written through fastbootd (`flash-slot-a.sh`; `boot.img` and `dtbo.img`
+unchanged from before): for the first time slot a holds one build. SELinux enforcing,
+`ro.debuggable=0`; `tab-check.sh` 0 problems, `microgcheck.sh` 0 problems, the five apps still
+installed, the user's two films in Download.
 
 | Hardware | State |
 |---|---|
