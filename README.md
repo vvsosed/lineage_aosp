@@ -368,6 +368,7 @@ scripts/container.sh scripts/tab-extract.sh                        # once: Lenov
 AOSP_DEVICE=J606L PRODUCT_PREFIX=lineage BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
 scripts/tab-flash.sh ~/aosp/out/target/product/J606L                # prints what it would do; --yes does it (erases the tablet)
 scripts/tab-check.sh                                               # read only: one line per piece of hardware
+scripts/tab-apps.sh                                                # Aurora Store, Google Maps, YouTube, VLC, Firefox over adb (--dry-run: checks only)
 ```
 
 | Piece | State |
@@ -379,6 +380,7 @@ scripts/tab-check.sh                                               # read only: 
 | Hardware | Screen, GPU, Wi-Fi, 34 sensors, battery, 2 cameras; the user heard the sound, saw the camera's picture and turned the screen off and on with the power button (2026-11-30: "Everything work good") and used the touch screen. The pen not tried by hand. Some boots had no sound (a start-up race of the framework with audioserver); fixed by a 20 s wait, installed at 11:37 UTC on 2026-11-30, the user: "Sounds normal" |
 | Mobile network | The SIM is read; the mobile network still gives emergency calls only (LTE cause 15 the night before); the only registration is the modem's over Wi-Fi (IWLAN). Mobile data off. The user thinks the SIM has mobile data; whether LTE worked on Lenovo's firmware is not known |
 | Updates over adb | Not done |
+| Apps | microG (Services and Companion) in the image since the build of 12:22 UTC on 2026-11-30, on the tablet since 12:30 UTC: Google's signature granted, network and fused location provider, permissions and battery exemption from the start. Aurora Store, Google Maps, YouTube, VLC and Firefox installed by `scripts/tab-apps.sh` at 12:32 UTC (checksum and pinned maker's certificate per file); each started once with no crash. The user's tries pending |
 
 The tablet's build output is in `out/target/product/J606L/`; its partitions' copy (`persist`, `modemst1/2`, `fsg`, `fsc`, holding the IMEI), Lenovo's firmware and the debug images are outside git (the guide's first table).
 

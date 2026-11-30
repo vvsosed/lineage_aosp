@@ -52,6 +52,58 @@ scripts/tab-check.sh     # boot, encryption, GPU, touch and pen, Wi-Fi, sound ca
                          # cameras, SELinux, crashes: one line each, ok or PROBLEM
 ```
 
+## Apps: microG in the image, five apps by script (since 2026-11-30)
+
+The user asked for Aurora Store, Google Maps, YouTube, VLC and Firefox. Maps and YouTube need
+Google's services; microG stands in for them, as in the notebook's car image. Design and plan:
+`docs/superpowers/specs/2026-11-30-tablet-apps-design.md`,
+`docs/superpowers/plans/2026-11-30-tablet-apps.md`.
+
+- **microG Services and Companion are part of the image** (`/product/app`), with their arm64
+  libraries beside the APK (Android does not unpack a system app's libraries), the default
+  permissions (location, notifications, ...) and the battery-saving exemption of
+  `device/local/apps/google`. `install_project_apps` puts them into the tree for every build
+  **when all three of microG's two files and the Google Maps file are in `~/aosp/apps`**
+  (the notebook's car image needs Maps; with one file missing the tablet builds without
+  microG too). Google's signature is granted although `ro.debuggable` is 0: LineageOS's
+  `MicrogUtils` asks the native `isDebuggable()`, which the userdebug build compiles in.
+  microG is the network and fused location provider, without an online service (as on the
+  notebook: neither of its built-in services knew the area there); the tablet has GPS.
+- **The five apps are ordinary apps**, installed by `scripts/tab-apps.sh` (host side) from
+  `~/aosp/apps/<app>/`, each folder with a `SHA256SUMS`; never in git:
+
+  | Folder | App | From | Certificate SHA-256 (pinned in the script) | Checked against |
+  |---|---|---|---|---|
+  | `aurora` | Aurora Store 4.8.5 | its GitLab releases | `4c626157…280f` | its README; 4.8.4 the same |
+  | `googlemaps` | Google Maps 26.45.01 | APKMirror (universal) | `f0fd6c5b…db83` | Google's certificate, the original signer of its lineage |
+  | `youtube` | YouTube 21.47.483 | APKMirror (the single "universal nodpi" APK) | `3d7a1223…994a` | Google's YouTube certificate; the file's checksum = the mirror's |
+  | `vlc` | VLC 3.7.1 arm64-v8a | get.videolan.org | `c8768d2c…f68e` | 3.6.5 the same; checksum = VideoLAN's `.sha256` |
+  | `firefox` | Firefox 161.0 arm64-v8a | archive.mozilla.org | `a78b62a5…9b04` | `accounts.firefox.com/.well-known/assetlinks.json` |
+
+  F-Droid cannot confirm Aurora Store's or VLC's certificate: it builds both and signs them
+  with its own keys.
+
+```bash
+scripts/tab-apps.sh --dry-run    # every check, nothing installed
+scripts/tab-apps.sh              # adb install -r of what is newer than the tablet's copy
+```
+
+Per app it takes the newest `*.apk` by version sort and installs it only when its checksum is
+in `SHA256SUMS`, its package is the app's and one of its signing certificates has the pinned
+SHA-256; an app whose installed version is the same or newer is left alone (Aurora Store
+updates them on the tablet). Nothing is uninstalled or cleared, so a run after a factory reset
+or with newer files is safe. One line per app (`installed`, `up to date`, `REFUSED: ...`,
+`FAILED: ...`); the exit code is the number refused or failed. It chooses the one J606L on adb
+(the user's phone may be on adb too) or `TAB_SERIAL`, which must be a J606L; the serial is not
+printed. A new file: put it into its folder, check its certificate (`apksigner verify
+--print-certs`), then `sha256sum *.apk > SHA256SUMS` there.
+
+Maps and YouTube are not system apps here, so they ask for location and notifications at
+their first start. Tests (outside git): `~/aosp/logs/tab-apps-2026-11-30/tests/`
+(`test-install-project-apps.sh`, run in the container: `unzip` is there only;
+`test-microg-image.sh` on the build output; `test-tab-apps.sh` with a stand-in adb;
+`microgcheck.sh` and `appstart.sh` on the tablet).
+
 ## The way back to Lenovo's firmware
 
 The same fastboot restore as on 2026-11-28 (lenovo-tab project), from
@@ -158,6 +210,17 @@ its own reads (`proc_asound`, `vendor_sysfs_battery_supply`). The debug images s
 options → Rooted debugging and `adb root`), for the sound tests. The build's own `boot.img`
 goes back on before the tablet is handed over.
 
+**Since 12:30 UTC on 2026-11-30** (boot 17): `system`, `system_ext`, `product` and
+`vbmeta_system` of the build of 12:22 UTC (microG in the image); `vendor` still that of
+10:45 UTC (its files equal the new build's except the `build.prop` dates and the build ID of
+the amplifier library, whose code bytes are the same); `boot_a` still the debug image.
+`microgcheck.sh`: both microG apps in `/product/app`, location `GRANTED_BY_DEFAULT`, exempt
+from battery saving, network and fused location provider, Google's certificate reported to
+other apps; `tab-check.sh` 0 problems; no "Failed to init min/max" line (the audio wait
+holds). At 12:32 UTC `tab-apps.sh` installed the five apps (53 s over USB); each started
+once from the PC with no crash and no hang (Maps and YouTube with their permission
+questions on top).
+
 | Hardware | State |
 |---|---|
 | Screen | Works: 1200x2000, drawn by the GPU (Adreno 610), on 22 s after the kernel started. The user turned it off and on with the power button: no blue screen (2026-11-30, "Everything work good") |
@@ -172,4 +235,5 @@ goes back on before the tablet is handed over.
 | Mobile network | The SIM is read (loaded). The mobile network still gives emergency calls only: on 2026-11-30 voice "searching" on UMTS, the night before LTE `REG_DENIED` with cause 15 ("no suitable cells in tracking area"), GSM and UMTS "emergency calls only"; most cells it sees belong to the SIM's own operator. The tablet sends the usual attach settings without error. Data registration shows IWLAN while Wi-Fi is on: the modem's own registration over Wi-Fi in legacy mode, which is not mobile data. Mobile data is switched off in Settings. The user thinks the SIM has mobile data; whether LTE worked on Lenovo's firmware is not known |
 | Without the SIM | The user booted the tablet once without the SIM (2026-11-30, "Done"); its logs were not read (the SIM was back before the PC looked), so whether anything crashed then is not known |
 | Calls, SMS | Not tried |
+| Apps | microG in the image (2026-11-30, checks above); Aurora Store, Google Maps, YouTube, VLC and Firefox installed by `tab-apps.sh`, each started once from the PC. The user's tries (a place and a position in Maps, a video in YouTube, a film in VLC, a page in Firefox, a search in Aurora Store) are pending |
 | Updates over adb (slot b) | Not done |
