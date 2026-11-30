@@ -211,6 +211,15 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     ro.bpf.kver_override=5.10.239
 
+# Audio: system_server waits up to 20 s for audioserver (stock: 5 s). This tablet's audioserver
+# comes up about 5 s after AudioService starts; when it is later, AudioService keeps an empty list
+# of product strategies for the whole boot (AudioSystemAdapter caches it), never sets a volume
+# range ("Failed to init min/max for volume group -1" every 2 s), and every track plays at
+# volume nan: no sound until the next boot that wins the race. Read once per process by
+# libaudioclient (AudioSystem.cpp); default_prop, which init may set from product build.prop.
+PRODUCT_PRODUCT_PROPERTIES += \
+    audio.service.client_wait_ms=20000
+
 # Lights
 PRODUCT_PACKAGES += \
     android.hardware.light-service.lineage

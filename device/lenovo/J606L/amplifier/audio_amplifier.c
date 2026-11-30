@@ -21,6 +21,7 @@
 #include <sys/cdefs.h>
 
 #include <audio_hw.h>
+#include <cutils/properties.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <hardware/audio_amplifier.h>
@@ -36,6 +37,12 @@
 #define AW_CALI_FILE "/mnt/vendor/persist/factory/audio/aw_cali.bin"
 #define AW_CALI_FRAG_SIZE 10
 #define AW_DEV_NUM 4
+// The speaker feedback runs only while this is 1 (adb shell setprop; gone at the next restart).
+// The silence of boots 11 and 12 (2026-11-30), first blamed on it, was a start-up race of the
+// framework with audioserver (audio.service.client_wait_ms in device.mk); with the feedback on,
+// beeps and two minutes of music played normally (boots 14 and 15). Off by default until it has
+// run for longer.
+#define AW_FEEDBACK_PROP "debug.j606l.aw_feedback"
 
 typedef struct aw882xx_dev {
     amplifier_device_t ampdev;
@@ -153,7 +160,8 @@ static int aw882xx_start_feedback(struct audio_device *adev, snd_device_t snd_de
 
     ALOGV("starting feedback");
 
-    if (!is_supported_feedback_on_device(snd_device) || aw882xx_dev->aw882xx_pcm) {
+    if (!is_supported_feedback_on_device(snd_device) || aw882xx_dev->aw882xx_pcm ||
+        !property_get_bool(AW_FEEDBACK_PROP, false)) {
         return 0;
     }
 
@@ -163,7 +171,11 @@ static int aw882xx_start_feedback(struct audio_device *adev, snd_device_t snd_de
         return -ENOMEM;
     }
 
-    usecase->id = USECASE_VOICE_CALL;
+    // The speaker calibration capture, as in Lenovo's own HAL: its route is "spkr-vi-record"
+    // (PRI_TDM_TX_0 into the VI feedback) and its PCM 39, the kernel's "Primary TDM0 TX_Hostless"
+    // (audio_platform_info_intcodec.xml). Not USECASE_VOICE_CALL: that one has the call's PCM,
+    // which refuses this configuration, and the stop would take a real call's usecase out.
+    usecase->id = USECASE_AUDIO_SPKR_CALIB_TX;
     usecase->type = PCM_CAPTURE;
     list_init(&usecase->device_list);
 
@@ -208,7 +220,7 @@ exit:
     list_remove(&usecase->list);
     usecase->out_snd_device = SND_DEVICE_NONE;
     usecase->in_snd_device = SND_DEVICE_IN_CAPTURE_VI_FEEDBACK;
-    usecase->id = USECASE_VOICE_CALL;
+    usecase->id = USECASE_AUDIO_SPKR_CALIB_TX;
     usecase->type = PCM_CAPTURE;
 
     disable_audio_route(adev, usecase);
@@ -226,7 +238,10 @@ static int aw882xx_stop_feedback(struct audio_device *adev, snd_device_t snd_dev
         return -ENOTSUP;
     }
 
-    usecase = get_usecase_from_list(adev, USECASE_VOICE_CALL);
+    usecase = get_usecase_from_list(adev, USECASE_AUDIO_SPKR_CALIB_TX);
+    if (!usecase && !aw882xx_dev->aw882xx_pcm) {
+        return 0;   // nothing was started (switched off, or the start failed and cleaned up)
+    }
     if (aw882xx_dev->aw882xx_pcm) {
         pcm_close(aw882xx_dev->aw882xx_pcm);
         ALOGI("speaker feedback stopped");

@@ -132,6 +132,7 @@ The faults, in the order they appeared:
 | A blue screen after the power button turned the screen off and on: the resource manager votes zero bandwidth, and any vote switches the kernel's own vote off | `0003`: send no votes when all are zero; the kernel then votes its maximum (more power with the screen on) |
 | The power service failed at every start (`libperfmgr.so` not found) | its Soong namespace in `PRODUCT_SOONG_NAMESPACES` (`device.mk`) |
 | Under enforcing SELinux: one wakeup source without its label; the GPU firmware and the Wi-Fi MAC address read by processes that may not | `genfs_contexts` line for `spi1.0/wakeup`; the two refused reads are silenced, because the kernel then asks ueventd for the file (`CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y`), which may read it (`kernel.te`, `surfaceflinger.te`) |
+| Some boots had no sound at all while every player ran (boots 4, 6, 11 and 12 of the install; a cold boot "fixed" it): audioserver came up more than 5 s after the framework's AudioService started (`StartAudioService took` 5,049-5,465 ms in those boots, 3,948-4,954 ms in good ones). AudioService then keeps an empty list of audio strategies for the whole boot (`Failed to init min/max for volume group -1` every 2 s), no volume range reaches the audio policy, and every track plays at volume nan (`dumpsys media.audio_flinger`: `G db` and `PortVol dB` say `nan`) | `audio.service.client_wait_ms=20000` in `PRODUCT_PRODUCT_PROPERTIES` (`device.mk`): the framework waits up to 20 s for audioserver (stock 5 s; before Android 16 it waited without a limit). Shown on the tablet by restarting the framework with audioserver held back 8 s (`~/aosp/logs/tab-feedback-2026-11-30/tools/fwrestart.sh` and `fwmeasure.sh`): with 5 s, 92 failures, `nan`, test pulses not heard by the microphone (-130 to -144 dBFS); with 20 s, set by hand and then from the installed build, no failure, -37 dB, pulses at -95 dBFS |
 | Mobile network "out of service" whatever the modem said: Android 17 asks a WLAN network service at every service-state poll, and Qualcomm's `vendor.qti.iwlan` (named by the overlay) never answers. Lenovo's radio runs in legacy IWLAN mode (`ro.telephony.iwlan_operation_mode=legacy`), which Android 17 no longer has | the overlay names no WLAN data, network or qualified-networks service (`rro_overlays/FrameworksOverlay/res/values/config_telephony.xml`) |
 
 `J606L_SELINUX_PERMISSIVE=true` (off by default) builds a permissive boot image for a
@@ -150,13 +151,20 @@ debugging and allowed this PC. `tab-check.sh`: 0 problems; the only refusals of 
 its own reads (`proc_asound`, `vendor_sysfs_battery_supply`). The debug images stay in
 `~/aosp/tab/debug-boot/` for a boot that does not reach the screen.
 
+**Since 11:37 UTC on 2026-11-30** (boot 16): `system`, `system_ext`, `product` and
+`vbmeta_system` of the build of 11:24 UTC (the audio wait above); `vendor` of the build of
+10:45 UTC (the amplifier's speaker feedback, off unless `debug.j606l.aw_feedback=1`); on
+`boot_a` the force-debuggable `boot-adb-enforcing.img` (enforcing; root through Developer
+options → Rooted debugging and `adb root`), for the sound tests. The build's own `boot.img`
+goes back on before the tablet is handed over.
+
 | Hardware | State |
 |---|---|
 | Screen | Works: 1200x2000, drawn by the GPU (Adreno 610), on 22 s after the kernel started. The user turned it off and on with the power button: no blue screen (2026-11-30, "Everything work good") |
 | Touch, pen | The user worked Settings with the touch screen (2026-11-30); Android sees 2 touch screen devices and 1 stylus device. The pen not tried |
 | Wi-Fi | Works: connected to the user's network, ping answered; the factory MAC address from `persist` |
 | Bluetooth | On; nothing paired |
-| Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads |
+| Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads. The boot race that left some boots silent is fixed (faults above). The amplifiers' speaker feedback ran with sound in boots 14 and 15 and stays off by default |
 | Cameras | 2; the user saw the camera's picture (2026-11-30) |
 | Sensors | 34 (accelerometer and gyroscope BMI220, light LTR578, proximity TMF8801, and the derived ones) |
 | Location | The GNSS provider is enabled; no position tried |
