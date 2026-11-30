@@ -220,6 +220,24 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     audio.service.client_wait_ms=20000
 
+# microG (Services and Companion) as system apps, for Google Maps and YouTube, which
+# scripts/tab-apps.sh installs as ordinary apps. A system app because the default permissions and
+# the power exemption of device/local/apps/google apply only to one (LineageOS would take an
+# ordinary microG as location provider too: CurrentUserServiceSupplier), and a factory reset
+# keeps it. install_project_apps (scripts/env.sh) puts the modules
+# into the tree when the APK files are in ~/aosp/apps; without them the tablet builds without
+# microG. Android does not unpack a system app's compressed libraries: they go beside the APK.
+# Google's signature is granted on userdebug builds (ANDROID_DEBUGGABLE is compiled in although
+# LineageOS makes ro.debuggable 0). Google Maps itself stays out of this image.
+ifneq ($(wildcard device/local/apps/google/Android.bp),)
+PRODUCT_PACKAGES += \
+    MicrogServicesPrebuilt \
+    MicrogCompanionPrebuilt
+PRODUCT_COPY_FILES += \
+    $(foreach f,$(wildcard device/local/apps/google/microg-lib/arm64/*.so),\
+        $(f):$(TARGET_COPY_OUT_PRODUCT)/app/MicrogServicesPrebuilt/lib/arm64/$(notdir $(f)))
+endif
+
 # Lights
 PRODUCT_PACKAGES += \
     android.hardware.light-service.lineage

@@ -189,16 +189,20 @@ install_project_apps() {
     rsync -a "$vending" "$dst/MicrogCompanion.apk"
     rsync -a "$maps" "$dst/GoogleMaps.apk"
 
-    # microG's native libraries (see Android.bp), unpacked again when its APK changed.
+    # microG's native libraries (see Android.bp), unpacked again when its APK changed: x86_64
+    # for the car products, arm64 (the APK's arm64-v8a) for the tablet. The marker names the
+    # APK and the folders, so a tree unpacked for x86_64 alone is unpacked again once.
+    local marker="${gms##*/} x86_64 arm64"
     if [[ ! -f "$dst/microg-lib/.unpacked" || "$dst/MicrogServices.apk" -nt "$dst/microg-lib/.unpacked" \
-          || "$(cat "$dst/microg-lib/.unpacked")" != "${gms##*/}" ]]; then
+          || "$(cat "$dst/microg-lib/.unpacked")" != "$marker" ]]; then
         rm -rf "$dst/microg-lib"
-        mkdir -p "$dst/microg-lib/x86_64"
+        mkdir -p "$dst/microg-lib/x86_64" "$dst/microg-lib/arm64"
         unzip -q -o -j "$dst/MicrogServices.apk" 'lib/x86_64/*.so' -d "$dst/microg-lib/x86_64"
+        unzip -q -o -j "$dst/MicrogServices.apk" 'lib/arm64-v8a/*.so' -d "$dst/microg-lib/arm64"
         # unzip gives the files the times stored in the APK; make them new for the build.
-        find "$dst/microg-lib/x86_64" -type f -exec touch {} +
-        echo "${gms##*/}" > "$dst/microg-lib/.unpacked"
-        echo "    native libraries of microG: $(find "$dst/microg-lib/x86_64" -name '*.so' | wc -l) unpacked"
+        find "$dst/microg-lib" -type f -name '*.so' -exec touch {} +
+        echo "$marker" > "$dst/microg-lib/.unpacked"
+        echo "    native libraries of microG: $(find "$dst/microg-lib/x86_64" -name '*.so' | wc -l) x86_64, $(find "$dst/microg-lib/arm64" -name '*.so' | wc -l) arm64 unpacked"
     fi
 }
 

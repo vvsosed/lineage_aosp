@@ -232,5 +232,9 @@ WIFI_HIDL_FEATURE_DUAL_INTERFACE := true
 WIFI_HIDL_UNIFIED_SUPPLICANT_SERVICE_RC_ENTRY := true
 WPA_SUPPLICANT_VERSION := VER_0_8_X
 
+# microG's native libraries are copied as files into /product (device.mk), which the build
+# allows for ELF files only with this flag; set when the apps are in the tree.
+include device/local/products/BoardConfigLocalApps.mk
+
 # Include the proprietary files BoardConfig.
 include vendor/lenovo/J606L/BoardConfigVendor.mk
