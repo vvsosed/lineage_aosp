@@ -9,6 +9,8 @@ Scripts to build an AOSP-flavoured Android 17 from the LineageOS source tree and
 
 ## Status (2026-11-14)
 
+**Removed on 2026-11-29** to free space for the tablet port: the build output of the VM (`virtio_x86_64`), the car VM (`virtio_x86_64_car`) and the PC notebook product (`tm1709`), `~/aosp/vm-car`, `~/aosp/vm-ssd` and the SD card files of `~/aosp/vm`. The images of those products named in the tables below no longer exist: each needs a full build again (about an hour). The notebook's car build and the PC VM's disks in `~/aosp/vm` are still there.
+
 | Step | State on this machine |
 |---|---|
 | Build container image | Done and checked |
@@ -355,6 +357,30 @@ Known problems of the Automotive builds:
 - **Fixed in images built since 20:42 UTC on 2026-11-16 (`patches/frameworks/base/0003-...`: a task that lives in a task view keeps its window mode when it is started from a full-screen activity; the tap then shows the home screen with the map); in older images tapping the map app's icon in the list of all apps blanks the map card** (white), and it stays white. The launcher keeps the app in a window embedded in the home screen. A start from the list of all apps takes over the full-screen mode of that list (`TaskLaunchParamsModifier: inherit-from-source=fullscreen` in the log), so the app's window becomes a full-screen one; the launcher at once comes in front of it, as it does whenever the map app is started, and its card no longer has a window to show. Opening another app and returning does not bring it back, nor does the app's icon in the bar. Restarting the app and the launcher does, and `scripts/car-map.sh ADDRESS` does that when it finds the window outside the card (or restart Android). The icon in the bar at the bottom is harmless: a start from there keeps the window's mode. This is what blanked the card on the notebook on the evening of 2026-11-15; reproduced and repaired in the VM the same evening (`~/aosp/logs/car-map-card-2026-11-15/vm-card-white-after-app-list-tap.png`, `vm-card-repaired-by-script.png`).
 - **Fixed in images built since the afternoon of 2026-11-16 (the notebook's SSD has such an image); in older images Android unmounts shared storage once, about ten seconds after every start-up, and kills every app that has files open there.** On a car build the system user (user 0) has no screen. LineageOS changed the moment at which Android looks up its storage service from "user 0 is unlocked" (AOSP) to "the first full user is unlocked" (commit `3b74ebcb4ed0` in its `frameworks/base`, so that another user can be unlocked before the system user), and a system user without a screen is not a full user. Its shared storage is still mounted right after it is unlocked; that mount found no service and failed at every boot ("Failed to mount volume VolumeInfo{emulated;0}", "Scheduling reset in 10s" in logcat), and the reset that follows takes the Driver's shared storage (`/storage/emulated/10`) away for a moment. An app started by hand later is not affected. An app in the map card is started at boot: Organic Maps with its maps on shared storage (the app's default) and Google Maps (always) were killed at every boot and the card turned red, the launcher's sign for "the map crashed"; it comes back after opening any app and returning. The fix is this project's first change to the source tree itself, `patches/frameworks/base/0001-storage-ready-for-headless-system-user.patch`: the lookup also happens for the system user when it has the storage service. `build-aosp.sh` applies it and `sync.sh` takes it out again. With it the log has "Mounted volume VolumeInfo{emulated;0}" at the first attempt and no reset (VM image and notebook image in the VM, first boot and restart).
 - Userdebug builds include AOSP's car test apps (KitchenSink and others).
+
+### Third target: Lenovo Tab P11 LTE (TB-J606L), LineageOS
+
+A LineageOS product this time, not an AOSP one: `lineage_J606L`, LineageOS 24.0 userdebug with the vendor files of Lenovo's last firmware (S320435, Android 11), device folder `device/lenovo/J606L/` of this project, kernel `kernel/lenovo/sm6115` built with the system. **`docs/lenovo-tab-p11-lte.md` is the guide**: the pieces, the install, the way back to Lenovo's firmware, what the first install took, and the tablet's state.
+
+```bash
+scripts/tab-firmware.sh ZIP                                        # once: Lenovo's firmware, checked
+scripts/container.sh scripts/tab-extract.sh                        # once: Lenovo's files into the tree
+AOSP_DEVICE=J606L PRODUCT_PREFIX=lineage BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
+scripts/tab-flash.sh ~/aosp/out/target/product/J606L                # prints what it would do; --yes does it (erases the tablet)
+scripts/tab-check.sh                                               # read only: one line per piece of hardware
+```
+
+| Piece | State |
+|---|---|
+| Build (`lineage_J606L`) | Builds. The first build about five and a half hours (it stopped once at the kernel); since then 7-13 minutes after a change of the device folder or of a patch, an hour after a change of the Soong namespaces. The Soong analysis needs a memory limit on this 62 GB machine (`patches/build/soong/0001`) |
+| Install (`scripts/tab-flash.sh`) | Done on 2026-11-29, slot a; the fastbootd half by hand after the script stopped there (fixed since) |
+| First boot | Stopped behind Lenovo's logo; four faults of the display and power services found and fixed that night (the guide's table). Boots since 22:49 UTC on 2026-11-29 (boot complete 36-52 s after the restart), overnight with the debug boot image (`~/aosp/tab/debug-boot/`); since 06:16 UTC on 2026-11-30 with the build's own boot image: screen on 22 s after the kernel started, `tab-check.sh` 0 problems |
+| SELinux | Enforcing since 23:54 UTC on 2026-11-29 (debug boot image), and since 06:16 UTC on 2026-11-30 with the build's own boot image: its precompiled policy, `ro.debuggable=0`, `ro.adb.secure=1`; no refusal in that boot but the check's own reads |
+| Hardware | Screen, GPU, Wi-Fi, 34 sensors, battery, 2 cameras; the user heard the sound, saw the camera's picture and turned the screen off and on with the power button (2026-11-30: "Everything work good") and used the touch screen. The pen not tried by hand |
+| Mobile network | The SIM is read; the mobile network still gives emergency calls only (LTE cause 15 the night before); the only registration is the modem's over Wi-Fi (IWLAN). Mobile data off. The user thinks the SIM has mobile data; whether LTE worked on Lenovo's firmware is not known |
+| Updates over adb | Not done |
+
+The tablet's build output is in `out/target/product/J606L/`; its partitions' copy (`persist`, `modemst1/2`, `fsg`, `fsc`, holding the IMEI), Lenovo's firmware and the debug images are outside git (the guide's first table).
 
 ## Requirements
 

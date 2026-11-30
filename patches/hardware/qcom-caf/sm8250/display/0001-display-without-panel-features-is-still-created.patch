@@ -1,0 +1,48 @@
+Subject: [PATCH] sdm: a display without panel features is still created
+
+Applies to hardware/qcom-caf/sm8250/display (LineageOS's display HAL for 4.19 Qualcomm
+kernels; scripts/env.sh, apply_project_patches). In this project only lineage_J606L, the
+Lenovo Tab P11 LTE, builds it: the other products are x86_64 virtio and notebook builds.
+
+DisplayBuiltIn::Init() calls CreatePanelfeatures() near its end, logs a failure and goes
+on, but then returns that same error, so any failure there keeps the primary display from
+being created. CreatePanelfeatures() fails whenever libsdmextension.so does not export
+GetPanelFeatureFactoryIntf, and Lenovo's copy of that library (S320435, built for Lenovo's
+Android 11 composer, which had no panel features) does not: it exports only
+CreateExtensionInterface, DestroyExtensionInterface and GetCpuHintInterface. Seen on the
+tablet's first boot, 2026-11-29 (logcat over a force-debuggable boot image):
+
+  E SDM : DisplayBuiltIn::CreatePanelfeatures: Unable to load symbols, error = undefined
+          symbol: GetPanelFeatureFactoryIntf
+  E SDM : HWCDisplay::Init: Display create failed. Error = 1 display_id = 29 ...
+  E SDM : HWCSession::CreatePrimaryDisplay: Primary display creation has failed! status = -22
+
+The composer then never registers, SurfaceFlinger waits for it, system_server's watchdog
+kills it every 70 s, and the screen keeps the bootloader's logo. A missing library would
+fail the same way (kErrorNotSupported is returned as well). The J606F port
+(pablocpas/android_device_lenovo_J606F, lineage-23.2) met the same failure with Lenovo's
+S320383 library and makes the features optional the same way.
+
+The panel features are rounded corners, SPR and demura. Their factory, pf_factory_, has
+one more user, DisplayBase's rounded-corner setup (display_base.cpp), which runs only when
+it is set; Lenovo's own composer had none of these features.
+
+Later the same evening Lenovo's libsdmextension.so was left out of the image altogether
+(its strategy fills the core's list of layers with Layers of a smaller size; see
+device/lenovo/J606L/proprietary-files.txt). CreatePanelfeatures() then fails because the
+library is missing, so this change is still needed.
+
+--- a/sdm/libs/core/display_builtin.cpp
++++ b/sdm/libs/core/display_builtin.cpp
+@@ -163,7 +163,10 @@
+ 
+ error = CreatePanelfeatures();
+   if (error != kErrorNone) {
+-    DLOGE("Failed to setup panel feature factory, error: %d", error);
++    // Panel features (rounded corners, SPR, demura) are optional: DisplayBase uses
++    // pf_factory_ only when it is set. Init() returns |error| at its end: clear it.
++    DLOGW("Panel features unavailable (error %d); the display is created without them", error);
++    error = kErrorNone;
+   } else {
+     // Get status of RC enablement property. Default RC is disabled.
+     int rc_prop_value = 0;

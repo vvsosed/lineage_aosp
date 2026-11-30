@@ -1,0 +1,2 @@
+# A shell script opens "/" at start
+dontaudit vendor_wcnss_service rootfs:dir r_dir_perms;

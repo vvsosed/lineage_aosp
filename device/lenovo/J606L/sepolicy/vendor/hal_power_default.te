@@ -1,0 +1,5 @@
+# Double tap to wake (power/power-mode.cpp)
+allow hal_power_default vendor_proc_gesture:file rw_file_perms;
+
+# libperfmgr: /dev/cpu_dma_latency (PMQoSCpuDmaLatency), the fix for the lag
+allow hal_power_default vendor_latency_device:chr_file rw_file_perms;

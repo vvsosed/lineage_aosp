@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+
+     Lenovo Tab P11: no notification or battery LEDs; volume keys only.
+-->
+<resources>
+    <bool name="config_proximityCheckOnWake">false</bool>
+    <integer name="config_deviceLightCapabilities">0</integer>
+    <!-- 64 = Volume rocker -->
+    <integer name="config_deviceHardwareKeys">64</integer>
+    <integer name="config_deviceHardwareWakeKeys">0</integer>
+</resources>

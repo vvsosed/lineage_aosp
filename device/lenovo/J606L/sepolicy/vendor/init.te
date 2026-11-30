@@ -1,0 +1,4 @@
+allow init vendor_sysfs_graphics:file rw_file_perms;
+
+# Widevine L3: init mounts an empty file over liboemcrypto.so (init.j606l.drm.rc)
+allow init vendor_file:file mounton;

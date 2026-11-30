@@ -1,0 +1,11 @@
+//
+// An empty file mounted over liboemcrypto.so to force Widevine L3.
+// See init/init.j606l.drm.rc.
+//
+
+prebuilt_etc {
+    name: "liboemcrypto-vacio.so",
+    src: "liboemcrypto-vacio.so",
+    sub_dir: "drm",
+    vendor: true,
+}

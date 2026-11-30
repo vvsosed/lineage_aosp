@@ -1,0 +1,42 @@
+Without bandwidth figures the composer leaves the votes to the display driver.
+
+The clock and bandwidth of a frame (HWQosData) are computed by the resource manager of
+libsdmextension.so. The J606L image has no such library (Lenovo's was built for a smaller
+sdm::Layer), and ResourceDefault leaves every vote zero. SetQOSData() sent those zeros
+anyway, and any of these CRTC properties switches the driver's own control off (sde_crtc.c,
+cstate->bw_control). With zero votes the driver keeps the CRTC's previous ones ("[sde
+error]No BW, planes:2 dpms_mode:0 lpmode:0", about 90 a second): those of the bootloader's
+splash screen after boot, and none at all after the screen was switched off and on, because
+the CRTC's disable clears both the driver's state and the composer's property cache. The
+panel then showed a plain blue screen, the interface's underflow colour (underflow_clr =
+0xff, sde_encoder_phys_vid.c), while Android drew the home screen (2026-11-29).
+
+Now SetQOSData() sends nothing when all bandwidth votes are zero. bw_control then stays off,
+and the driver votes its maximum bandwidth and core clock (sde_core_perf.c,
+_sde_core_perf_calc_crtc): safe, at the cost of some power while the screen is on. A resource
+manager that computes votes sends them as before.
+
+diff --git a/sdm/libs/core/drm/hw_device_drm.cpp b/sdm/libs/core/drm/hw_device_drm.cpp
+index 83083b7..c9bbd87 100644
+--- a/sdm/libs/core/drm/hw_device_drm.cpp
++++ b/sdm/libs/core/drm/hw_device_drm.cpp
+@@ -1169,6 +1169,19 @@ DisplayError HWDeviceDRM::DozeSuspend(const HWQosData &qos_data,
+ }
+ 
+ void HWDeviceDRM::SetQOSData(const HWQosData &qos_data) {
++  // Without a resource manager that computes bandwidth (no libsdmextension.so: ResourceDefault
++  // leaves every vote zero) send none of these. Any of them switches the driver's own control
++  // off (sde_crtc: bw_control), and zero votes then mean no bandwidth at all after the CRTC was
++  // off: underflow, a blue screen. Left alone, the driver votes its maximum bandwidth and clock.
++  if (!qos_data.core_ab_bps && !qos_data.core_ib_bps && !qos_data.llcc_ab_bps &&
++      !qos_data.llcc_ib_bps && !qos_data.dram_ab_bps && !qos_data.dram_ib_bps) {
++    static bool logged = false;
++    if (!logged) {
++      DLOGI("No bandwidth votes: the driver votes its maximum bandwidth and clock");
++      logged = true;
++    }
++    return;
++  }
+   drm_atomic_intf_->Perform(DRMOps::CRTC_SET_CORE_CLK, token_.crtc_id, qos_data.clock_hz);
+   drm_atomic_intf_->Perform(DRMOps::CRTC_SET_CORE_AB, token_.crtc_id, qos_data.core_ab_bps);
+   drm_atomic_intf_->Perform(DRMOps::CRTC_SET_CORE_IB, token_.crtc_id, qos_data.core_ib_bps);

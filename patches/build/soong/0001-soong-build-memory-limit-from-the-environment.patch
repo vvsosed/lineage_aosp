@@ -1,0 +1,39 @@
+Subject: [PATCH] soong_ui: a memory limit for soong_build from the environment
+
+Applies to build/soong of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+soong_ui starts soong_build, the analysis of every Android.bp file, through a Ninja rule
+that clears the environment ("env -i"), so Go's own GOMEMLIMIT and GOGC cannot reach it.
+With this patch SOONG_BUILD_GOMEMLIMIT and SOONG_BUILD_GOGC, when they are set, are passed
+to soong_build as GOMEMLIMIT and GOGC; unset, nothing changes (the Ninja rule is the same
+as without the patch).
+
+Why: the first analysis of lineage_J606L (the Lenovo tablet, arm64 with a 32-bit second
+architecture) was killed by the kernel on 2026-11-29 at 55 GB resident ("Out of memory:
+Killed process ... (soong_build) ... anon-rss:55270144kB", "memory stall" in the log), on
+this machine's 62 GB with 512 MB swap and no VM running. A soft limit makes Go collect
+garbage more often as the heap nears it instead of letting it grow to twice the live
+data. scripts/build-aosp.sh sets the limit for the tablet only; the notebook's builds run
+as before.
+
+diff --git a/ui/build/soong.go b/ui/build/soong.go
+index 4521b4a..9d493a6 100644
+--- a/ui/build/soong.go
++++ b/ui/build/soong.go
+@@ -215,6 +215,15 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
+ 
+ 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
+ 	invocationEnv := make(map[string]string)
++	// lineage_aosp project: soong_build runs with an empty environment (env -i), so Go's own
++	// memory settings cannot reach it. SOONG_BUILD_GOMEMLIMIT and SOONG_BUILD_GOGC, when set,
++	// become its GOMEMLIMIT and GOGC.
++	if v := os.Getenv("SOONG_BUILD_GOMEMLIMIT"); v != "" {
++		invocationEnv["GOMEMLIMIT"] = v
++	}
++	if v := os.Getenv("SOONG_BUILD_GOGC"); v != "" {
++		invocationEnv["GOGC"] = v
++	}
+ 	if pb.debugPort != "" {
+ 		//debug mode
+ 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,

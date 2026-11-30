@@ -1,0 +1,167 @@
+# LineageOS 24.0 on the Lenovo Tab P11 LTE (TB-J606L)
+
+`lineage_J606L`: LineageOS 24.0 (Android 17), userdebug, for the Lenovo Tab P11 LTE, with
+the vendor files of Lenovo's last firmware, S320435 (Android 11, March 2025). The device
+folder is `device/lenovo/J606L/` of this project, built on LineageOS's Fxtec Pro1-X
+(`device/fxtec/pro1x`, lineage-24.0, the same SM6115 chip) and on the LineageOS 23.2 port
+for the Wi-Fi model, TB-J606F; the kernel is `kernel/lenovo/sm6115` (4.19.325, built with
+the system); the device trees are Lenovo's own, taken from S320435's `boot.img` and
+`dtbo.img`. The design: `docs/superpowers/specs/2026-11-29-lenovo-tab-p11-lte-design.md`.
+
+## The pieces on this PC
+
+| What | Where | Made by |
+|---|---|---|
+| S320435's images, unchanged, with `SHA256SUMS` | `~/aosp/tab/S320435/images/` | `scripts/tab-firmware.sh ZIP` (host) |
+| Lenovo's files for the build (1,022) and the stock DTB/DTBO | `$AOSP_SRC/vendor/lenovo/J606L/` | `scripts/container.sh scripts/tab-extract.sh` |
+| The build | `~/aosp/out/target/product/J606L/` | `AOSP_DEVICE=J606L PRODUCT_PREFIX=lineage BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh` |
+| A copy of the tablet's `persist`, `modemst1`, `modemst2`, `fsg`, `fsc` (2026-11-29) | `/media/SosedData2/Documents/Lenovo Backup/partitions-2026-11-29/` | read over adb as root before anything was written |
+
+None of it goes into git: the files are Lenovo's, and the partition copy holds the IMEI.
+
+## Install
+
+The tablet's bootloader is unlocked (2026-11-28). Connect it to a USB port of the
+motherboard, start it in Android with USB debugging allowed for this PC, then:
+
+```bash
+scripts/tab-flash.sh ~/aosp/out/target/product/J606L          # prints what it would do
+scripts/tab-flash.sh --yes ~/aosp/out/target/product/J606L    # does it
+```
+
+It refuses unless there is exactly one J606L on adb (or, with the tablet already in the
+bootloader, `TAB_SERIAL` names it and it is the only fastboot device), the battery is at
+50 % or more (`dumpsys battery`; in the bootloader 3,800 mV from `getvar battery-voltage`),
+`getvar unlocked` says yes, and the image directory is a J606L build. Then it does what
+the stock restore of 2026-11-28 did, with this build's images, slot a only:
+
+- bootloader: `boot_a`, `dtbo_a`, `vbmeta_a` (`--disable-verity --disable-verification`),
+  `vbmeta_system_a`, `recovery_a`, `set_active a`, `reboot fastboot`;
+- fastbootd: `system_a`, `system_ext_a`, `product_a`, `vendor_a`, **`-w`**, `reboot`.
+
+**`-w` erases everything on the tablet** (user data and the encryption metadata); the first
+boot formats `/data`. Nothing else is written: not the modem, DSP or Bluetooth firmware
+(slot a keeps S320435's), not `lenovocust`, and never `persist`, `modemst1`, `modemst2`,
+`fsg` or `fsc`. Slot b is not touched (it holds S320421's boot chain and firmware and empty
+logical partitions).
+
+Then, read only:
+
+```bash
+scripts/tab-check.sh     # boot, encryption, GPU, touch and pen, Wi-Fi, sound card, battery,
+                         # cameras, SELinux, crashes: one line each, ok or PROBLEM
+```
+
+## The way back to Lenovo's firmware
+
+The same fastboot restore as on 2026-11-28 (lenovo-tab project), from
+`~/aosp/tab/S320435/images/` (check `sha256sum -c SHA256SUMS` there first). Battery at
+50 % or more.
+
+1. Into the bootloader (`adb reboot bootloader`, or Volume Down + Power); `fastboot getvar
+   unlocked` says yes.
+2. `fastboot flash boot_a boot.img`, `dtbo_a dtbo.img`, `vbmeta_a vbmeta.img`,
+   `vbmeta_system_a vbmeta_system.img`, `recovery_a recovery.img`; `fastboot set_active a`.
+3. `fastboot reboot fastboot`; in fastbootd `system_a super_2.img`, `system_ext_a
+   super_3.img`, `product_a super_4.img`, `vendor_a super_5.img`.
+4. `fastboot -w` (Lenovo's Android cannot read LineageOS's data), `fastboot reboot`.
+
+That gives S320435 without root; the Magisk root of 2026-11-28 is redone as the lenovo-tab
+notes say. **Never `fastboot flashing lock`** unless every partition is stock and verified:
+otherwise the tablet does not start and needs EDL. For EDL, S320391's service package is the
+newest with plain flash XMLs (lenovo-tab notes).
+
+## Measured
+
+- 2026-11-29: the first Soong analysis of `lineage_J606L` was killed by the kernel at 55 GB
+  resident (62 GB machine, 512 MB swap). `build-aosp.sh` now gives `soong_build` a soft
+  memory limit for this device (`SOONG_BUILD_GOMEMLIMIT`, `patches/build/soong/0001`).
+  With 46 GiB the analysis took 3 minutes and peaked at 48.1 GB.
+- The first full build stopped after 5 hours at the kernel: Lenovo's USB-C driver had a
+  definition without a prototype, which every clang of the tree rejects under the kernel's
+  `-Werror=strict-prototypes` (the driver was written for clang 12).
+  `patches/kernel/lenovo/sm6115/0001` adds the `(void)`; a `make -k` of the whole kernel and
+  its modules found no other error. Kernel 4.19.325, clang 22.0.2, `Image.gz` 18 MB, 32 modules.
+- `build-manifest.xml` needs every project of the manifest in the tree: the tree lacked
+  `hardware/qcom-caf/sm8850/audio/mcs` (tracked since 2026-11-20, never fetched), now fetched
+  with `scripts/sync-projects.sh`. `repo list -a` shows unsynced projects; plain `repo list`
+  hides them.
+- A build after those: 33 minutes. `system` + `system_ext` + `product` + `vendor` =
+  4,070,686,720 of the 6,438,256,640 bytes of one slot's group in `super`. `boot.img` header 2,
+  LZ4 ramdisk (the kernel has `CONFIG_RD_LZ4`), the stock dtb and dtbo byte for byte,
+  `vbmeta` flags 3. The build uses Virtual A/B (as the J606F tree that booted on this board);
+  the tablet's own `super` has none, which matters for updates (M4), not for this install.
+- The notebook's build is unchanged by all of it (3,737 of 3,744 files identical, the 7
+  `build.prop` files differ only by the build time), once `install_project_device` keeps the
+  tablet's folders out of other devices' builds: `device/lenovo/J606L` is taken out of the
+  tree and `vendor/lenovo/J606L` gets a `.find-ignore` (`OWN_DEVICE_ONLY` in `scripts/env.sh`).
+  Without that, Soong stopped for the notebook at the amplifier's `audio.primary.bengal`.
+
+## The first install (2026-11-29 and the night after)
+
+`tab-flash.sh --yes` wrote the bootloader part and stopped at fastbootd: fastboot 37 lists a
+device there as `SERIAL fastbootd`, and the script looked for `fastboot` only (fixed, with a
+test). The six fastbootd commands (`system_a`, `system_ext_a`, `product_a`, `vendor_a`, `-w`,
+`reboot`) were then run by hand, exactly as the script prints them. A complete run of the
+fixed script on the tablet has not happened since.
+
+The first boot stopped behind Lenovo's red logo. What it took to see why:
+
+- **`fastboot boot IMAGE` is no test on this bootloader**: it starts the image in charger mode
+  (`androidboot.mode=charger`: a battery logo, no USB). Two diagnosis boots made that way said
+  nothing. Write the image to `boot_a` or `recovery_a` instead.
+- **The kernel's last log survives a forced restart** (Power + Volume Down until the
+  bootloader): the DTBs carry a `ramoops@66400000` region (added by `stock-dtb.py`), and a
+  recovery with root (below) reads `/sys/fs/pstore/console-ramoops-0`.
+- **The build gives no adb before the setup screen**: LineageOS's `common.mk` makes a
+  userdebug build `ro.debuggable=0` and `ro.adb.secure=1`. A force-debuggable boot image
+  (the build's ramdisk plus `adb_debug.prop`, `force_debuggable` and the userdebug policy
+  from `ramdisk-debug.img`; init loads them because the unlocked bootloader says `orange`)
+  gives adb and logcat from the first seconds. The images and the recipe are in
+  `~/aosp/tab/debug-boot/` (`README.txt` there).
+- **When slot a has used up its tries, the tablet stays in the bootloader** (no switch to
+  slot b, whose system is empty). `fastboot set_active a` gives it new tries.
+
+The faults, in the order they appeared:
+
+| Fault | Fix |
+|---|---|
+| The display service never came up: Lenovo's `libsdmextension.so` (S320435) lacks the panel-feature entry point that this tree's display code asks for, and the code then refuses the display | `patches/hardware/qcom-caf/sm8250/display/0001`: the display is created without panel features |
+| Then the display service crashed at every first frame: Lenovo's library divides by its own size of a layer (3,304 bytes), this tree's is 6,104 | `libsdmextension.so` left out of the image (`proprietary-files.txt`): the display code's built-in resource manager runs instead |
+| Every frame refused by the kernel (`r1 only virt plane:69 not supported`): that resource manager reserved the only real DMA pipe for the boot splash and handed out a virtual one | `0002`: reserve splash pipes only when there are two, never hand out a virtual pipe |
+| A blue screen after the power button turned the screen off and on: the resource manager votes zero bandwidth, and any vote switches the kernel's own vote off | `0003`: send no votes when all are zero; the kernel then votes its maximum (more power with the screen on) |
+| The power service failed at every start (`libperfmgr.so` not found) | its Soong namespace in `PRODUCT_SOONG_NAMESPACES` (`device.mk`) |
+| Under enforcing SELinux: one wakeup source without its label; the GPU firmware and the Wi-Fi MAC address read by processes that may not | `genfs_contexts` line for `spi1.0/wakeup`; the two refused reads are silenced, because the kernel then asks ueventd for the file (`CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y`), which may read it (`kernel.te`, `surfaceflinger.te`) |
+| Mobile network "out of service" whatever the modem said: Android 17 asks a WLAN network service at every service-state poll, and Qualcomm's `vendor.qti.iwlan` (named by the overlay) never answers. Lenovo's radio runs in legacy IWLAN mode (`ro.telephony.iwlan_operation_mode=legacy`), which Android 17 no longer has | the overlay names no WLAN data, network or qualified-networks service (`rro_overlays/FrameworksOverlay/res/values/config_telephony.xml`) |
+
+`J606L_SELINUX_PERMISSIVE=true` (off by default) builds a permissive boot image for a
+bring-up; until 2026-11-30 `container.sh` did not pass it into the container, so it did
+nothing. Every image on the tablet is built without it.
+
+## State of the tablet (2026-11-30, 06:31 UTC)
+
+Slot a: `system`, `system_ext`, `product`, `vendor`, `vbmeta_system` of the build of
+00:07 UTC on 2026-11-30 (`ro.build.date` Mon Nov 30 00:09:18 UTC 2026), and since 06:15 UTC
+that day the build's own `boot.img` and `recovery.img` on `boot_a` and `recovery_a` (kernel and
+device tree identical to the debug image's); `dtbo_a` and `vbmeta_a` from the install. Slot b
+untouched. SELinux enforcing with the build's precompiled policy (init logged no `Compiling
+SELinux policy`), `ro.debuggable=0`, `ro.adb.secure=1`; adb after the user switched on USB
+debugging and allowed this PC. `tab-check.sh`: 0 problems; the only refusals of the boot are
+its own reads (`proc_asound`, `vendor_sysfs_battery_supply`). The debug images stay in
+`~/aosp/tab/debug-boot/` for a boot that does not reach the screen.
+
+| Hardware | State |
+|---|---|
+| Screen | Works: 1200x2000, drawn by the GPU (Adreno 610), on 22 s after the kernel started. The user turned it off and on with the power button: no blue screen (2026-11-30, "Everything work good") |
+| Touch, pen | The user worked Settings with the touch screen (2026-11-30); Android sees 2 touch screen devices and 1 stylus device. The pen not tried |
+| Wi-Fi | Works: connected to the user's network, ping answered; the factory MAC address from `persist` |
+| Bluetooth | On; nothing paired |
+| Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads |
+| Cameras | 2; the user saw the camera's picture (2026-11-30) |
+| Sensors | 34 (accelerometer and gyroscope BMI220, light LTR578, proximity TMF8801, and the derived ones) |
+| Location | The GNSS provider is enabled; no position tried |
+| Battery | Android reports the level and the voltage (100 %, 4,203 mV on USB power) through the device's own health service |
+| Mobile network | The SIM is read (loaded). The mobile network still gives emergency calls only: on 2026-11-30 voice "searching" on UMTS, the night before LTE `REG_DENIED` with cause 15 ("no suitable cells in tracking area"), GSM and UMTS "emergency calls only"; most cells it sees belong to the SIM's own operator. The tablet sends the usual attach settings without error. Data registration shows IWLAN while Wi-Fi is on: the modem's own registration over Wi-Fi in legacy mode, which is not mobile data. Mobile data is switched off in Settings. The user thinks the SIM has mobile data; whether LTE worked on Lenovo's firmware is not known |
+| Without the SIM | The user booted the tablet once without the SIM (2026-11-30, "Done"); its logs were not read (the SIM was back before the PC looked), so whether anything crashed then is not known |
+| Calls, SMS | Not tried |
+| Updates over adb (slot b) | Not done |

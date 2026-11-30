@@ -1,0 +1,2 @@
+# ro.vendor.bt.bdaddr_path, set by the Bluetooth HAL
+vendor_internal_prop(vendor_bt_addr_prop)

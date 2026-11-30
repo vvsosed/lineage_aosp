@@ -16,6 +16,10 @@ export AOSP_WORK="${AOSP_WORK:-$HOME/aosp}"
 # build uses that default, relative "out": Android 17's build executor (siso) cannot load its
 # configuration when OUT_DIR is an absolute path, so OUT_DIR must stay unset.
 export AOSP_OUT="${AOSP_OUT:-$AOSP_WORK/out}"
+# The Lenovo Tab P11 LTE's unpacked stock firmware (scripts/tab-firmware.sh) and the dump that
+# device/lenovo/J606L/extract-files.py reads. Under $AOSP_WORK, so the container sees it at
+# the same path; container.sh passes it on.
+export AOSP_TAB="${AOSP_TAB:-$AOSP_WORK/tab}"
 
 # --- Build ------------------------------------------------------------------
 export AOSP_IMAGE="${AOSP_IMAGE:-aosp-build:ubuntu24.04}"
@@ -23,6 +27,8 @@ export AOSP_IMAGE="${AOSP_IMAGE:-aosp-build:ubuntu24.04}"
 #           virtio_x86_64_car  the QEMU VM, Android Automotive  (device/local/, this project)
 #           tm1709             the notebook                     (device/xiaomi/, this project)
 #           tm1709_car         the notebook, Android Automotive (device/xiaomi/, this project)
+#           J606L              the Lenovo Tab P11 LTE           (device/lenovo/, this project;
+#                              LineageOS product only, kernel built inline)
 export AOSP_DEVICE="${AOSP_DEVICE:-virtio_x86_64}"
 export AOSP_VARIANT="${AOSP_VARIANT:-userdebug}"
 
@@ -98,12 +104,41 @@ kernel_source_hide() {
 # and every device configuration it has (device/<vendor>/<device>). All of them are
 # installed each time, because they build on each other: tm1709_car includes tm1709.
 # Devices that come with the source tree (virtio_x86_64) are not touched.
+#
+# Except the folders in OWN_DEVICE_ONLY: they are in the tree only while their own device is
+# built, and taken out of it for every other one. Soong reads every Android.bp of the tree
+# for every product and resolves each module's dependencies even in a namespace the product
+# does not use; the tablet's amplifier links "audio.primary.bengal", a name the QTI audio HAL
+# takes from the board platform, so the notebook's analysis stopped at "depends on undefined
+# module" (2026-11-29). The folder's own copy here is the only one that matters. Its
+# vendor folder (vendor/<vendor>/<device>, Lenovo's files from tab-extract.sh) stays, but
+# gets a ".find-ignore" for every other device, which makes the build's finder skip it:
+# its Android.bp imports the device folder's namespace, which is then gone.
+OWN_DEVICE_ONLY=(device/lenovo/J606L)
 install_project_device() {
-    local project d rel
+    local project d rel o own_only vendor
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     for d in "$project"/device/*/*; do
         [[ -f "$d/AndroidProducts.mk" ]] || continue
         rel="${d#"$project"/}"
+        own_only=""
+        for o in "${OWN_DEVICE_ONLY[@]}"; do [[ "$rel" == "$o" ]] && own_only=1; done
+        vendor="${AOSP_SRC:?}/vendor/${rel#device/}"
+        if [[ -n "$own_only" && "${rel##*/}" != "$AOSP_DEVICE" ]]; then
+            if [[ -e "${AOSP_SRC:?}/$rel" ]]; then
+                echo "=== taking $rel out of the source tree (it is built only for AOSP_DEVICE=${rel##*/}) ==="
+                rm -rf "${AOSP_SRC:?}/$rel"
+            fi
+            if [[ -d "$vendor" && ! -e "$vendor/.find-ignore" ]]; then
+                echo "=== hiding vendor/${rel#device/} from the build (.find-ignore) ==="
+                : > "$vendor/.find-ignore"
+            fi
+            continue
+        fi
+        if [[ -n "$own_only" && -e "$vendor/.find-ignore" ]]; then
+            echo "=== vendor/${rel#device/} visible to the build again ==="
+            rm -f "$vendor/.find-ignore"
+        fi
         echo "=== installing $rel from the project into the source tree ==="
         mkdir -p "$AOSP_SRC/$rel"
         rsync -a --delete "$d"/ "$AOSP_SRC/$rel"/

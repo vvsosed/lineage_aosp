@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- No WLAN data, network or qualified-networks service. Lenovo's radio stack (S320435)
+         runs in legacy IWLAN mode (ro.telephony.iwlan_operation_mode=legacy, read by
+         libril-qc-hal-qmi.so): the modem handles IWLAN itself and reports it on the cellular
+         registration, as Android 11 expected. Android 17 has no legacy mode and asks a named
+         WLAN network service for every service state poll. Qualcomm's vendor.qti.iwlan never
+         answers that request (its IWLAN HAL is in neither stock's manifest nor this one), so
+         the poll never completed and the service state stayed "out of service" whatever the
+         modem said (2026-11-30, mPollingContext=[1]). Unnamed, the request fails at once and the
+         poll completes with the cellular registration. -->
+    <string name="config_wlan_data_service_package" translatable="false"></string>
+    <string name="config_wlan_network_service_package" translatable="false"></string>
+    <string name="config_qualified_networks_service_package" translatable="false"></string>
+</resources>

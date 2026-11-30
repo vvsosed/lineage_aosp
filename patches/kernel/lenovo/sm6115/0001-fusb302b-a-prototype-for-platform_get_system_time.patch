@@ -1,0 +1,33 @@
+Subject: [PATCH] fusb302b: a prototype for platform_get_system_time
+
+Applies to kernel/lenovo/sm6115 (pablocpas/android_kernel_lenovo_sm6115, the Lenovo Tab
+P11's 4.19.325 kernel; scripts/env.sh, apply_project_patches). Only lineage_J606L builds
+this kernel; nothing else in the tree uses it.
+
+The definition of platform_get_system_time() in Lenovo's USB-C driver had an empty
+parameter list, while its declaration in core/platform.h says (void). The kernel's
+Makefile builds with -Werror=strict-prototypes, and clang 15 and later count an empty
+list in a definition as a function without a prototype, so the kernel stopped there:
+
+  platform.c:290:33: error: a function declaration without a prototype is deprecated in
+  all versions of C [-Werror,-Wstrict-prototypes]
+
+with clang-r596125 (22.0.2, LineageOS 24.0's compiler for kernels), and the same with every
+clang of the tree (r547379, r563880c, r584948b). The driver was written for clang 12
+(build.config.common names clang-r416183b), which did not warn there. A "make -k" of the
+whole kernel and its modules with clang-r596125 on 2026-11-29 found no other compile error.
+The function is the same with (void): the change only states what the header already says.
+
+diff --git a/drivers/lenovo/usb/fusb302b/Platform_Linux/platform.c b/drivers/lenovo/usb/fusb302b/Platform_Linux/platform.c
+index 4f850fba4..25c7cb149 100644
+--- a/drivers/lenovo/usb/fusb302b/Platform_Linux/platform.c
++++ b/drivers/lenovo/usb/fusb302b/Platform_Linux/platform.c
+@@ -287,7 +287,7 @@ FSC_U32 platform_get_log_time(void)
+     return platform_timestamp();
+ }
+ 
+-FSC_U32 platform_get_system_time()
++FSC_U32 platform_get_system_time(void)
+ {
+     return get_system_time_us();
+ }

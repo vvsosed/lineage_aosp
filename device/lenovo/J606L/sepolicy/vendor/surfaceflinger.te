@@ -1,0 +1,7 @@
+# The first process that opens the GPU is SurfaceFlinger, and on this 4.19 kernel the driver
+# reads its firmware (a630_sqe.fw, a610_zap.*) with that process's credentials. System
+# processes may not read vendor files (neverallow in AOSP's domain rules). The kernel then asks
+# ueventd for the file (CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y), which may read it: the
+# refused direct read costs nothing, so it is not logged.
+dontaudit surfaceflinger vendor_firmware_file:dir search;
+dontaudit surfaceflinger vendor_firmware_file:file { open read };

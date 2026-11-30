@@ -1,0 +1,55 @@
+The default resource manager hands out a real pipe on a chip without RGB pipes.
+
+Without libsdmextension.so (left out of the J606L image: Lenovo's was built for a smaller
+sdm::Layer) the core uses ResourceDefault. Its Init() reserves "the splash screen's two RGB
+pipes" by position, num_vig_pipe and num_vig_pipe + 1. The tablet's SM6115 has no RGB pipes
+(VIG 44, DMA 62, and the virtual DMA pipes 65 and 69, the second rectangles of 62 and 44), so
+those places hold DMA 62 and 65; they would be handed back after the first frame, which never
+came. The only DMA pipe left was 69, and the driver rejects a virtual pipe on its own: every
+frame failed with "[sde error]r1 only virt plane:69 not supported", "crtc72 failed pstate
+check -22" in the kernel log and "drmModeAtomicCommit failed with error 22", "Composition
+strategies exhausted" in the composer's (2026-11-29, 1,112 times in five minutes). Android
+drew its frames and the panel kept showing the bootloader's logo.
+
+Now the reservation applies only where there are at least two RGB pipes, and a virtual pipe
+(HWPipeCaps::master_pipe_id set) is never handed out: this manager gives out single pipes, and
+a virtual one works only together with its master.
+
+diff --git a/sdm/libs/core/resource_default.cpp b/sdm/libs/core/resource_default.cpp
+index f018dd3..4db8ef1 100644
+--- a/sdm/libs/core/resource_default.cpp
++++ b/sdm/libs/core/resource_default.cpp
+@@ -122,11 +122,30 @@ DisplayError ResourceDefault::Init() {
+ 
+   // TODO(user): clean it up, query from driver for initial pipe status.
+ #ifndef SDM_VIRTUAL_DRIVER
+-  rgb_index = hw_res_info_.num_vig_pipe;
+-  src_pipes_[rgb_index].owner = kPipeOwnerKernelMode;
+-  src_pipes_[rgb_index + 1].owner = kPipeOwnerKernelMode;
++  // The splash screen's two RGB pipes. On a chip without RGB pipes these places hold the first
++  // DMA pipes, and reserving them leaves only virtual ones: reserve nothing then.
++  if (hw_res_info_.num_rgb_pipe >= 2) {
++    rgb_index = hw_res_info_.num_vig_pipe;
++    src_pipes_[rgb_index].owner = kPipeOwnerKernelMode;
++    src_pipes_[rgb_index + 1].owner = kPipeOwnerKernelMode;
++  }
+ #endif
+ 
++  // A virtual pipe (the second rectangle of a multirect pipe) works only together with its
++  // master pipe, and this manager hands out single pipes: never hand one out. The driver
++  // rejects it alone: "r1 only virt plane:N not supported", "failed pstate check -22".
++  for (uint32_t i = 0; i < num_pipe_; i++) {
++    if (src_pipes_[i].type == kPipeTypeUnused) {
++      continue;
++    }
++    const HWPipeCaps &pipe_caps = hw_res_info_.hw_pipes.at(src_pipes_[i].index);
++    if (pipe_caps.master_pipe_id) {
++      src_pipes_[i].owner = kPipeOwnerKernelMode;
++      DLOGI("Virtual pipe %d (master %d) is not used on its own", pipe_caps.id,
++            pipe_caps.master_pipe_id);
++    }
++  }
++
+   return error;
+ }
+ 

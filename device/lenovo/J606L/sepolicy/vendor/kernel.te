@@ -1,0 +1,11 @@
+# The Wi-Fi driver reads the tablet's own MAC address through the firmware link
+# /vendor/firmware/wlan/qca_cld/wlan_mac.bin -> /mnt/vendor/persist/wlan_mac.bin, from a kernel
+# worker. The kernel may not enter /mnt/vendor (neverallow in AOSP's domain.te and in Qualcomm's
+# legacy-um domain.te: only init, ueventd and vold). Refused, the request goes to ueventd
+# (CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y), which may read it; the refused search is not logged.
+dontaudit kernel mnt_vendor_file:dir search;
+
+# The amplifiers' calibration is read by audio_amplifier.j606l, not by the kernel:
+# giving the kernel access to persist is forbidden (neverallow). The driver's attempt is
+# silenced.
+dontaudit kernel vendor_persist_audio_file:file r_file_perms;

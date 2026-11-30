@@ -1,0 +1,3 @@
+# Lenovo Tab P11: volume keys only; the PMIC handles the power key
+key 115   VOLUME_UP
+key 114   VOLUME_DOWN

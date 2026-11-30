@@ -1,0 +1,9 @@
+# Widevine: forcing L3.
+#
+# On the J606F, L1 worked with a patch to frameworks/av (SecureBuffer keeps the range).
+# Without it, Android 16 handed the whole buffer to the secure decoder and the picture
+# came out green, with artefacts, or Venus crashed. For such cases J606L_WIDEVINE_L3=true
+# makes device.mk set the property and this file covers liboemcrypto: the CDM falls back
+# to L3 and uses the normal decoder.
+on post-fs && property:ro.vendor.j606l.widevine_l3=true
+    mount none /vendor/etc/drm/liboemcrypto-vacio.so /vendor/lib64/liboemcrypto.so bind

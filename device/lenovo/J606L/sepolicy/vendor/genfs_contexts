@@ -1,0 +1,25 @@
+# Touch screen gestures
+genfscon proc /android_touch/gesture_control    u:object_r:vendor_proc_gesture:s0
+
+# Power
+genfscon sysfs /devices/platform/soc/4a84000.i2c/i2c-1/1-000c/4a84000.i2c:qcom,smb1355@c:qcom,smb1355-charger@1000/power_supply/parallel    u:object_r:vendor_sysfs_battery_supply:s0
+genfscon sysfs /devices/platform/soc/soc:dock_pogo/power_supply/customer                                                                    u:object_r:vendor_sysfs_usb_supply:s0
+genfscon sysfs /devices/platform/soc/soc:dock_pogo/power_supply/customer/type                                                               u:object_r:vendor_sysfs_usb_supply:s0
+
+# Wakeup Nodes
+genfscon sysfs /devices/platform/soc/4a80000.i2c/i2c-0/0-0022/dual_role_usb/otg_default/wakeup                                                    u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/4a80000.i2c/i2c-0/0-0055/power_supply/mm8013/wakeup                                                          u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/4a84000.i2c/i2c-1/1-000c/4a84000.i2c:qcom,smb1355@c:qcom,smb1355-charger@1000/power_supply/parallel/wakeup   u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/4a88000.spi/spi_master/spi1/spi1.0/wakeup                                                                      u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/4a94000.spi/spi_master/spi0/spi0.0/wakeup                                                                      u:object_r:sysfs_wakeup:s0
+# The J606L has its device on this controller's bus 1 (2026-11-29: system_suspend was refused
+# its wakeup31/name, the only wakeup source of the tablet without this label).
+genfscon sysfs /devices/platform/soc/4a94000.spi/spi_master/spi1/spi1.0/wakeup                                                                      u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/soc:dock_pogo/power_supply/customer/wakeup                                                                   u:object_r:sysfs_wakeup:s0
+genfscon sysfs /devices/platform/soc/soc:hall_switch/wakeup                                                                                         u:object_r:sysfs_wakeup:s0
+
+# Extcon (dock pogo)
+genfscon sysfs /devices/platform/soc/soc:dock_pogo/extcon   u:object_r:sysfs_extcon:s0
+
+# mm8013 battery gauge (hal_health)
+genfscon sysfs /devices/platform/soc/4a80000.i2c/i2c-0/0-0055/power_supply/mm8013    u:object_r:sysfs_batteryinfo:s0

@@ -1,0 +1,31 @@
+#
+# SPDX-FileCopyrightText: 2026 Lenovo Tab P11 (TB-J606F) native port
+# SPDX-License-Identifier: Apache-2.0
+#
+# Performance settings measured on this board (bengal, 4 GB, the J606F) by
+# frnikho/Lenovo_J606F_GSI (notes/journal.md). Home screen, late frames: 10 % with
+# QTI's boost alone -> about 2-3 % with these settings.
+# Applied when init.qcom.post_boot.sh is done: it sets Qualcomm's factory values and
+# would overwrite these if they were written earlier.
+#
+
+# vendor_init cannot read init.svc.*: post_boot sets vendor.post_boot.parsed when done.
+on property:vendor.post_boot.parsed=1
+    # libperfmgr starts handling hints once post_boot has set frequencies and scheduler
+    setprop vendor.powerhal.init 1
+
+    # WALT + schedtune: the foreground app prefers fast, idle cores
+    write /dev/stune/top-app/schedtune.boost 10
+    write /dev/stune/top-app/schedtune.prefer_idle 1
+    write /dev/stune/foreground/schedtune.prefer_idle 1
+
+    # zram: read a single page per fault (page-cluster=3 is meant for disks)
+    write /proc/sys/vm/page-cluster 0
+
+    # UFS: noop instead of cfq (cold start of Settings 1530 -> 1450 ms)
+    write /sys/block/sda/queue/scheduler noop
+    write /sys/block/sdb/queue/scheduler noop
+    write /sys/block/sdc/queue/scheduler noop
+    write /sys/block/sdd/queue/scheduler noop
+    write /sys/block/sde/queue/scheduler noop
+    write /sys/block/sdf/queue/scheduler noop
