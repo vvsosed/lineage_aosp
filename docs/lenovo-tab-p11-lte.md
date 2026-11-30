@@ -112,6 +112,45 @@ their first start. Tests (outside git): `~/aosp/logs/tab-apps-2026-11-30/tests/`
 stand-in adb; `test-tab-apps-real-signers.sh` with the real tools and a forged APK;
 `microgcheck.sh` and `appstart.sh` on the tablet).
 
+## Video and sound formats: FFmpeg codec service (since 2026-11-30)
+
+The user's Xvid films (MPEG-4 Part 2, Advanced Simple, B-frames; AC-3 5.1 in AVI) played
+slowly and jerkily in VLC: with hardware acceleration on "Automatic" VLC hands the video to
+Android, Android's own MPEG-4 decoder has no B-frames, and Qualcomm's hardware decodes only
+H.264, HEVC and VP9. Since the build of 14:21 UTC on 2026-11-30 (on the tablet since 14:37 UTC)
+the tablet has LineageOS's FFmpeg Codec2 service, as the notebook has (design and plan:
+`docs/superpowers/specs/2026-11-30-tablet-ffmpeg-codecs-design.md`,
+`docs/superpowers/plans/2026-11-30-tablet-ffmpeg-codecs.md`):
+
+- `device.mk`: the vendor APEX `com.android.hardware.media.c2.ffmpeg` (`external/ffmpeg_codec2`
+  with the notebook's patches; on arm64 FFmpeg is LineageOS's own aarch64 build, NEON, no
+  hardware acceleration) and `media.c2.hal.selection=aidl`.
+- **Why the property**: the vendor is from Android 10 (`ro.vendor.api_level` 29), and Android 17
+  talks to Codec2 stores in AIDL on such a vendor only with that property
+  (`frameworks/av/media/codec2/hal/common/HalSelection.cpp`); the FFmpeg service is AIDL only.
+  Android's own software store answers both ways, so all of Android's software codecs now go the
+  AIDL way; Qualcomm's OMX codecs are not affected.
+- **Which components Android lists**: only those named both by the store and by
+  `/product/etc/media_codecs_c2.xml` (`configs/media/media_codecs_ffmpeg_c2.xml`): Xvid/DivX,
+  MPEG-2, AC-3, ALAC and MP2, each marked software. The store's H.264, HEVC, VP8, VP9, AV1,
+  H.263, AAC, MP3, FLAC and Vorbis stay unlisted, so they cannot take formats from Qualcomm or
+  Android. In `/product`, because the family's own list module installs
+  `vendor/etc/media_codecs_c2.xml` for every product.
+- Measured on the tablet (tests outside git in `~/aosp/logs/tab-ffmpeg-2026-11-30/tests/`, results
+  next to them): the 66 codecs of before plus exactly the five (with their `OMX.ffmpeg.*` aliases);
+  `OMX.qcom.*` still first for H.264, HEVC and VP9, `c2.ffmpeg.mpeg4.decoder` first for MPEG-4; an
+  Xvid test clip with B-frames: 240 of 240 pictures in order, with the file's timestamps and with
+  an AVI's (Android's own decoder: 239 out of order); MPEG-2, AC-3 5.1 and MP2 decoded; Android's
+  MP3, H.264 and VP8 decoders and both H.264 encoders (Qualcomm's, which the camera takes, and
+  Android's) work as before, H.264's output bit-identical; no crash, no SELinux refusal. The user's
+  playback: VLC on `c2.ffmpeg.mpeg4.decoder` with no late picture, Gallery on
+  `c2.ffmpeg.mpeg4.decoder` and `c2.ffmpeg.ac3.decoder` with sound, YouTube on Qualcomm's VP9.
+- **The way back** without the service: `~/aosp/tab/rollback-20261130/` holds the nine slot-a
+  images of the build before it (with `SHA256SUMS`); write all nine (the tablet has no root to
+  unset the property by hand).
+- Not done: DivX 3, E-AC-3, DTS, TrueHD (FFmpeg has them, the list does not name them); raw
+  `.ac3` files (no Android extractor reads them).
+
 ## The way back to Lenovo's firmware
 
 The same fastboot restore as on 2026-11-28 (lenovo-tab project), from
@@ -194,6 +233,7 @@ The faults, in the order they appeared:
 | Under enforcing SELinux: one wakeup source without its label; the GPU firmware and the Wi-Fi MAC address read by processes that may not | `genfs_contexts` line for `spi1.0/wakeup`; the two refused reads are silenced, because the kernel then asks ueventd for the file (`CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y`), which may read it (`kernel.te`, `surfaceflinger.te`) |
 | Some boots had no sound at all while every player ran (boots 4, 6, 11 and 12 of the install; a cold boot "fixed" it): audioserver came up more than 5 s after the framework's AudioService started (`StartAudioService took` 5,049-5,465 ms in those boots, 3,948-4,954 ms in good ones). AudioService then keeps an empty list of audio strategies for the whole boot (`Failed to init min/max for volume group -1` every 2 s), no volume range reaches the audio policy, and every track plays at volume nan (`dumpsys media.audio_flinger`: `G db` and `PortVol dB` say `nan`) | `audio.service.client_wait_ms=20000` in `PRODUCT_PRODUCT_PROPERTIES` (`device.mk`): the framework waits up to 20 s for audioserver (stock 5 s; before Android 16 it waited without a limit). Shown on the tablet by restarting the framework with audioserver held back 8 s (`~/aosp/logs/tab-feedback-2026-11-30/tools/fwrestart.sh` and `fwmeasure.sh`): with 5 s, 92 failures, `nan`, test pulses not heard by the microphone (-130 to -144 dBFS); with 20 s, set by hand and then from the installed build, no failure, -37 dB, pulses at -95 dBFS |
 | Mobile network "out of service" whatever the modem said: Android 17 asks a WLAN network service at every service-state poll, and Qualcomm's `vendor.qti.iwlan` (named by the overlay) never answers. Lenovo's radio runs in legacy IWLAN mode (`ro.telephony.iwlan_operation_mode=legacy`), which Android 17 no longer has | the overlay names no WLAN data, network or qualified-networks service (`rro_overlays/FrameworksOverlay/res/values/config_telephony.xml`) |
+| Xvid films (MPEG-4 Part 2 with B-frames) played slowly and jerkily in VLC (1,740 "picture is too late" lines in two minutes, the processor 87 % idle), and nothing on the tablet decoded AC-3: Android's own MPEG-4 decoder (`c2.android.mpeg4.decoder`) decodes the first picture of a packed packet and drops the B-frame ("decoded frame, ignoring further trailing bytes"), Qualcomm's hardware has no MPEG-4 Part 2, and Android no AC-3 | LineageOS's FFmpeg codec service, with Android switched to AIDL Codec2 (section "Video and sound formats") |
 
 `J606L_SELINUX_PERMISSIVE=true` (off by default) builds a permissive boot image for a
 bring-up; until 2026-11-30 `container.sh` did not pass it into the container, so it did
@@ -246,10 +286,11 @@ image); the five apps still installed.
 | Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads. The boot race that left some boots silent is fixed (faults above). The amplifiers' speaker feedback ran with sound in boots 14 and 15 and stays off by default |
 | Cameras | 2; the user saw the camera's picture (2026-11-30) |
 | Sensors | 34 (accelerometer and gyroscope BMI220, light LTR578, proximity TMF8801, and the derived ones) |
-| Location | The GNSS provider is enabled; no position tried |
+| Location | Works: Google Maps showed the user's position (2026-11-30, "Maps shows my position now"). Qualcomm's GNSS in the modem (`GNSS Hardware Model Name: qcom;MPSS.HA.1.0...KAMORTA`); first fix 63 s after Maps asked (the first ever on this tablet; two earlier requests of 19 and 68 s ended without one), then 48 fixes in a row, mean accuracy 29 m, with GPS, GLONASS and BeiDou (`dumpsys location`, `GNSS_KPI`). microG gives no network position (no online service) |
 | Battery | Android reports the level and the voltage (100 %, 4,203 mV on USB power) through the device's own health service |
 | Mobile network | The SIM is read (loaded). The mobile network still gives emergency calls only: on 2026-11-30 voice "searching" on UMTS, the night before LTE `REG_DENIED` with cause 15 ("no suitable cells in tracking area"), GSM and UMTS "emergency calls only"; most cells it sees belong to the SIM's own operator. The tablet sends the usual attach settings without error. Data registration shows IWLAN while Wi-Fi is on: the modem's own registration over Wi-Fi in legacy mode, which is not mobile data. Mobile data is switched off in Settings. The user thinks the SIM has mobile data; whether LTE worked on Lenovo's firmware is not known |
 | Without the SIM | The user booted the tablet once without the SIM (2026-11-30, "Done"); its logs were not read (the SIM was back before the PC looked), so whether anything crashed then is not known |
 | Calls, SMS | Not tried |
-| Apps | microG in the image (2026-11-30, checks above); Aurora Store, Google Maps, YouTube, VLC and Firefox installed by `tab-apps.sh`, each started once from the PC. The user's tries (a place and a position in Maps, a video in YouTube, a film in VLC, a page in Firefox, a search in Aurora Store) are pending |
+| Video and sound formats | Qualcomm's hardware decodes H.264, HEVC and VP9; LineageOS's FFmpeg codec service decodes Xvid/DivX (MPEG-4 Part 2 with B-frames), MPEG-2, AC-3, ALAC and MP2 on the processor since 14:37 UTC on 2026-11-30; Android's own decoders do the rest (section "Video and sound formats"). The user: VLC and Gallery play the Xvid films with sound, YouTube plays (2026-11-30) |
+| Apps | microG in the image (2026-11-30, checks above); Aurora Store, Google Maps, YouTube, VLC and Firefox installed by `tab-apps.sh`, each started once from the PC. Maps shows the user's position (GPS, row above). YouTube works (the user: "now looks good") **after the user switched on Google device registration and Google SafetyNet in microG Settings** (both off by default in microG): without them YouTube's first screen waits for ever behind a spinner, because YouTube asks microG for a proof-of-origin token, which Google issues only after DroidGuard's device check (microG's log: `DroidGuard should not be available locally`, `Checkin disabled`, and `buildPoToken -> response token data is missing or empty` every 2 s). With them: checked in at 15:13 UTC+2, tokens from 15:14 on (`responseStatusToken result: 720`); the tablet passes the check with its unlocked bootloader and userdebug build. The settings live in the user's data: a factory reset turns them off again. Firefox opened a page and Aurora Store found an app in a search (the user: "done" for each). VLC plays the user's Xvid films smoothly since the FFmpeg codec service (section "Video and sound formats") |
 | Updates over adb (slot b) | Not done |
