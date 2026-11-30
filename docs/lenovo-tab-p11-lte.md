@@ -221,6 +221,14 @@ holds). At 12:32 UTC `tab-apps.sh` installed the five apps (53 s over USB); each
 once from the PC with no crash and no hang (Maps and YouTube with their permission
 questions on top).
 
+**Since 12:38 UTC on 2026-11-30** (boot 18, the user's "Restart is ok, put the boot image back"):
+the build's own `boot.img` of 12:22 UTC on `boot_a` again (`9328a8e7`); `ro.debuggable=0`, adb
+as the shell user only (USB debugging stayed allowed for this PC), SELinux enforcing.
+`microgcheck.sh` 0 problems: **Google's certificate is still reported for microG without the
+debug image**, as `MicrogUtils`'s compiled-in check predicted; `tab-check.sh` 0 problems (the
+sound card and the kernel's battery capacity unreadable to the shell, as with every own boot
+image); the five apps still installed.
+
 | Hardware | State |
 |---|---|
 | Screen | Works: 1200x2000, drawn by the GPU (Adreno 610), on 22 s after the kernel started. The user turned it off and on with the power button: no blue screen (2026-11-30, "Everything work good") |
