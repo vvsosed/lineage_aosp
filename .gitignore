@@ -1,2 +1,5 @@
 # Left by running the device folders' Python helpers on the host.
 __pycache__/
+
+# Built by tests/build-dex.sh from the .java files beside them.
+tests/**/*.dex
