@@ -106,7 +106,7 @@ printed. A new file: put it into its folder, check its certificates (`java -cp
 image**: put only a "universal" Maps file there (x86_64 and arm64).
 
 Maps and YouTube are not system apps here, so they ask for location and notifications at
-their first start. Tests (outside git): `~/aosp/logs/tab-apps-2026-11-30/tests/`
+their first start. Tests (outside git): `tests/tablet/apps/`
 (`test-install-project-apps.sh`, run in the container: `unzip` is there only;
 `test-microg-image.sh` on the build output; `test-microg-mk.sh`; `test-tab-apps.sh` with a
 stand-in adb; `test-tab-apps-real-signers.sh` with the real tools and a forged APK;
@@ -138,7 +138,7 @@ the tablet has LineageOS's FFmpeg Codec2 service, as the notebook has (design an
   Qualcomm's hardware decoders rank 0x100 (`OmxInfoBuilder.cpp`) and would stay first for
   H.264, HEVC and VP9 even then. In `/product`, because the family's own list module installs
   `vendor/etc/media_codecs_c2.xml` for every product.
-- Measured on the tablet (tests outside git in `~/aosp/logs/tab-ffmpeg-2026-11-30/tests/`, results
+- Measured on the tablet (tests outside git in `tests/tablet/ffmpeg/`, results
   next to them): the 66 codecs of before plus exactly the five (with their `OMX.ffmpeg.*` aliases);
   `OMX.qcom.*` still first for H.264, HEVC and VP9, `c2.ffmpeg.mpeg4.decoder` first for MPEG-4; an
   Xvid test clip with B-frames: 240 of 240 pictures in order, with the file's timestamps and with
@@ -213,7 +213,7 @@ way LineageOS builds its car product for the Pixel Tablet (`device/google_car/ta
   and microG's device check sees what it saw on the tablet.
 
 **What the first build lacked, found by the build-output check and not by the configuration
-check** (`~/aosp/logs/tab-car-2026-12-01/tests/test-car-image.sh`, 65 checks; `test-car-config.sh`,
+check** (`tests/tablet/car/test-car-image.sh`, 65 checks; `test-car-config.sh`,
 42 checks on the product variables, with the tablet's dump compared to the one before the change):
 
 | Missing | Why | Fix |
@@ -264,7 +264,7 @@ files) has no hook for; not done. `ro.lineage.device` tells the builds apart (`J
 restart, until the bootloader gave up on slot a (the user: "I see rotating rings that I guess
 lineage boot logo", "and then reboot"). Read with a force-debuggable boot image made from the
 build's own (`~/aosp/tab/debug-boot/README.txt`; adb answers during the boot) and
-`~/aosp/logs/tab-car-2026-12-01/bootloop/capture.sh`, which saves logcat of each attempt:
+`tests/tablet/car/capture.sh`, which saves logcat of each attempt:
 `sys.boot.reason.last` was `reboot,zycold-fatal2`, and the system server died at its first
 activity start, the car's home screen:
 
@@ -289,7 +289,7 @@ over the failed one, no second erase: the data had been made by the car build it
 `sys.boot_completed` 89 s after the restart, current user 10 ("Driver"), display 2000x1200 at
 `ROTATION_0`, `GLES: ... Adreno (TM) 610`, the car service, the vehicle HAL and the audio control
 HAL found, Google Maps in the home screen's map card, the battery in the top bar, 34 sensors,
-SIM loaded, SELinux enforcing, no crash (`~/aosp/logs/tab-car-2026-12-01/tests/test-car-tablet.sh`,
+SIM loaded, SELinux enforcing, no crash (`tests/tablet/car/test-car-tablet.sh`,
 `scripts/tab-check.sh`: all fine but Wi-Fi, which had no network chosen yet; results and the
 screenshot in `~/aosp/logs/tab-car-2026-12-01/tablet-1/`). `tab-apps.sh` installed Aurora Store,
 YouTube, VLC and Firefox (Google Maps is in the image). The build's own `boot.img` went back on `boot_a` at 11:46 UTC. **Switch USB debugging on with
@@ -332,7 +332,7 @@ by a property of the car product with the display's number, 90:
 
 Not done through Qualcomm's sensor registry: it is rebuilt on `persist`, next to the factory
 calibration, which this project never writes. The tablet has no magnetometer, so no compass.
-Checked: a host test of the turning (`~/aosp/logs/tab-car-2026-12-01/tests/axes/axes-test.sh`,
+Checked: a host test of the turning (`tests/tablet/car/axes/axes-test.sh`,
 27 checks, including random orientations for which the turned rotation vector must agree with
 the turned accelerometer and magnetometer; with one sign of the formula flipped three fail),
 `dumpsys media.camera` back 0 and front 0, the accelerometer with the tablet upright in landscape
@@ -451,7 +451,7 @@ The faults, in the order they appeared:
 | A blue screen after the power button turned the screen off and on: the resource manager votes zero bandwidth, and any vote switches the kernel's own vote off | `0003`: send no votes when all are zero; the kernel then votes its maximum (more power with the screen on) |
 | The power service failed at every start (`libperfmgr.so` not found) | its Soong namespace in `PRODUCT_SOONG_NAMESPACES` (`device.mk`) |
 | Under enforcing SELinux: one wakeup source without its label; the GPU firmware and the Wi-Fi MAC address read by processes that may not | `genfs_contexts` line for `spi1.0/wakeup`; the two refused reads are silenced, because the kernel then asks ueventd for the file (`CONFIG_FW_LOADER_USER_HELPER_FALLBACK=y`), which may read it (`kernel.te`, `surfaceflinger.te`) |
-| Some boots had no sound at all while every player ran (boots 4, 6, 11 and 12 of the install; a cold boot "fixed" it): audioserver came up more than 5 s after the framework's AudioService started (`StartAudioService took` 5,049-5,465 ms in those boots, 3,948-4,954 ms in good ones). AudioService then keeps an empty list of audio strategies for the whole boot (`Failed to init min/max for volume group -1` every 2 s), no volume range reaches the audio policy, and every track plays at volume nan (`dumpsys media.audio_flinger`: `G db` and `PortVol dB` say `nan`) | `audio.service.client_wait_ms=20000` in `PRODUCT_PRODUCT_PROPERTIES` (`device.mk`): the framework waits up to 20 s for audioserver (stock 5 s; before Android 16 it waited without a limit). Shown on the tablet by restarting the framework with audioserver held back 8 s (`~/aosp/logs/tab-feedback-2026-11-30/tools/fwrestart.sh` and `fwmeasure.sh`): with 5 s, 92 failures, `nan`, test pulses not heard by the microphone (-130 to -144 dBFS); with 20 s, set by hand and then from the installed build, no failure, -37 dB, pulses at -95 dBFS |
+| Some boots had no sound at all while every player ran (boots 4, 6, 11 and 12 of the install; a cold boot "fixed" it): audioserver came up more than 5 s after the framework's AudioService started (`StartAudioService took` 5,049-5,465 ms in those boots, 3,948-4,954 ms in good ones). AudioService then keeps an empty list of audio strategies for the whole boot (`Failed to init min/max for volume group -1` every 2 s), no volume range reaches the audio policy, and every track plays at volume nan (`dumpsys media.audio_flinger`: `G db` and `PortVol dB` say `nan`) | `audio.service.client_wait_ms=20000` in `PRODUCT_PRODUCT_PROPERTIES` (`device.mk`): the framework waits up to 20 s for audioserver (stock 5 s; before Android 16 it waited without a limit). Shown on the tablet by restarting the framework with audioserver held back 8 s (`tests/tablet/sound/fwrestart.sh` and `fwmeasure.sh`): with 5 s, 92 failures, `nan`, test pulses not heard by the microphone (-130 to -144 dBFS); with 20 s, set by hand and then from the installed build, no failure, -37 dB, pulses at -95 dBFS |
 | Mobile network "out of service" whatever the modem said: Android 17 asks a WLAN network service at every service-state poll, and Qualcomm's `vendor.qti.iwlan` (named by the overlay) never answers. Lenovo's radio runs in legacy IWLAN mode (`ro.telephony.iwlan_operation_mode=legacy`), which Android 17 no longer has | the overlay names no WLAN data, network or qualified-networks service (`rro_overlays/FrameworksOverlay/res/values/config_telephony.xml`) |
 | Xvid films (MPEG-4 Part 2 with B-frames) played slowly and jerkily in VLC (1,740 "picture is too late" lines in two minutes, the processor 87 % idle), and nothing on the tablet decoded AC-3: Android's own MPEG-4 decoder (`c2.android.mpeg4.decoder`) decodes the first picture of a packed packet and drops the B-frame ("decoded frame, ignoring further trailing bytes"), Qualcomm's hardware has no MPEG-4 Part 2, and Android no AC-3 | LineageOS's FFmpeg codec service, with Android switched to AIDL Codec2 (section "Video and sound formats") |
 
