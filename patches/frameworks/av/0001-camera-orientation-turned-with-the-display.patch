@@ -1,0 +1,151 @@
+Camera service: the cameras' orientation turned for a device used in another orientation
+
+Applies to frameworks/av of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). Does nothing unless debug.camera.orientation_turn is set.
+
+The Lenovo Tab P11's car product (lineage_J606L_car) is used in landscape for good: its panel
+is a portrait one, and the display and the touch screen are turned a quarter turn
+(ro.surface_flinger.primary_display_orientation=ORIENTATION_90), so the device's natural
+orientation is landscape. Its camera HAL still reports the sensor orientation for the
+portrait tablet (back 90, front 270), and the camera app's preview and photos were turned a
+quarter turn (the user on 2026-12-01: "Camera works but shows picture 90 degree rotated").
+
+DeviceInfo3::fixupSensorOrientation, called where the other static metadata fixups are made
+(HIDL and AIDL providers, logical and physical cameras): debug.camera.orientation_turn is 0,
+90, 180 or 270, the counterclockwise angle by which the natural orientation is turned from
+the HAL's (the same number as the display's ORIENTATION_<n>). ANDROID_SENSOR_ORIENTATION is
+the clockwise angle that makes the image upright in the natural orientation, so the turn is
+subtracted for a back camera and added for a front one, which sees the turn from the other
+side; external cameras are left alone. On the tablet back 90 and front 270 become 0 and 0.
+Everything downstream reads the fixed value: apps through CameraCharacteristics, the old
+camera API, and the transform the service gives preview surfaces. The property is read once
+per camera server process.
+
+diff --git a/services/camera/libcameraservice/common/CameraProviderManager.cpp b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+index cfa8e6d..dd08f80 100644
+--- a/services/camera/libcameraservice/common/CameraProviderManager.cpp
++++ b/services/camera/libcameraservice/common/CameraProviderManager.cpp
+@@ -1757,6 +1757,47 @@ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::fixupTorchStrengthTag
+ }
+ 
+ 
++// The cameras' orientation turned for a device whose natural orientation is not the one its
++// camera HAL reports for: a tablet with a portrait panel that is used in landscape for good
++// (ro.surface_flinger.primary_display_orientation). debug.camera.orientation_turn is 0, 90, 180
++// or 270, the counterclockwise angle by which the natural orientation is turned from the HAL's:
++// the same number as the display's ORIENTATION_<n>. The sensor orientation is the clockwise angle
++// that makes the image upright in the natural orientation, so the turn lowers it for a camera
++// facing away from the screen and raises it for one facing the user, who sees the turn from the
++// other side. External cameras are left alone.
++status_t CameraProviderManager::ProviderInfo::DeviceInfo3::fixupSensorOrientation(
++            CameraMetadata& ch) {
++    static const int32_t turn = property_get_int32("debug.camera.orientation_turn", 0);
++    if (turn == 0) {
++        return OK;
++    }
++    if (turn != 90 && turn != 180 && turn != 270) {
++        ALOGE("%s: debug.camera.orientation_turn=%d is not 0, 90, 180 or 270; not turned",
++                __FUNCTION__, turn);
++        return OK;
++    }
++    camera_metadata_entry facing = ch.find(ANDROID_LENS_FACING);
++    camera_metadata_entry orientation = ch.find(ANDROID_SENSOR_ORIENTATION);
++    if (facing.count == 0 || orientation.count == 0) {
++        return OK;
++    }
++    const int32_t hal = orientation.data.i32[0];
++    int32_t turned;
++    switch (facing.data.u8[0]) {
++        case ANDROID_LENS_FACING_BACK:
++            turned = (hal - turn + 360) % 360;
++            break;
++        case ANDROID_LENS_FACING_FRONT:
++            turned = (hal + turn) % 360;
++            break;
++        default:
++            return OK;
++    }
++    ALOGI("%s: camera %s: sensor orientation %d turned to %d (debug.camera.orientation_turn=%d)",
++            __FUNCTION__, mId.c_str(), hal, turned, turn);
++    return ch.update(ANDROID_SENSOR_ORIENTATION, &turned, 1);
++}
++
+ status_t CameraProviderManager::ProviderInfo::DeviceInfo3::fixupManualFlashStrengthControlTags(
+             CameraMetadata& ch) {
+     status_t res = OK;
+diff --git a/services/camera/libcameraservice/common/CameraProviderManager.h b/services/camera/libcameraservice/common/CameraProviderManager.h
+index 6af6c6f..d4d7d8b 100644
+--- a/services/camera/libcameraservice/common/CameraProviderManager.h
++++ b/services/camera/libcameraservice/common/CameraProviderManager.h
+@@ -782,6 +782,7 @@ private:
+             status_t fixupMonochromeTags();
+             status_t fixupTorchStrengthTags();
+             status_t fixupManualFlashStrengthControlTags(CameraMetadata& ch);
++            status_t fixupSensorOrientation(CameraMetadata& ch);
+             status_t addDynamicDepthTags(bool maxResolution = false);
+             status_t deriveHeicTags(bool maxResolution = false);
+             status_t deriveJpegRTags(bool maxResolution = false);
+diff --git a/services/camera/libcameraservice/common/aidl/AidlProviderInfo.cpp b/services/camera/libcameraservice/common/aidl/AidlProviderInfo.cpp
+index 4c19ccf..b2e6578 100644
+--- a/services/camera/libcameraservice/common/aidl/AidlProviderInfo.cpp
++++ b/services/camera/libcameraservice/common/aidl/AidlProviderInfo.cpp
+@@ -593,6 +593,13 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
+         return;
+     }
+ 
++    res = fixupSensorOrientation(mCameraCharacteristics);
++    if (OK != res) {
++        ALOGE("%s: Unable to turn the sensor orientation: %s (%d)",
++                __FUNCTION__, strerror(-res), res);
++        return;
++    }
++
+     auto stat = addDynamicDepthTags();
+     if (OK != stat) {
+         ALOGE("%s: Failed appending dynamic depth tags: %s (%d)", __FUNCTION__, strerror(-stat),
+@@ -788,6 +795,13 @@ AidlProviderInfo::AidlDeviceInfo3::AidlDeviceInfo3(
+                 return;
+             }
+ 
++            res = fixupSensorOrientation(mPhysicalCameraCharacteristics[id]);
++            if (OK != res) {
++                ALOGE("%s: Unable to turn the sensor orientation: %s (%d)",
++                        __FUNCTION__, strerror(-res), res);
++                return;
++            }
++
+             if (flags::color_temperature()) {
+                 res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
+                 if (OK != res) {
+diff --git a/services/camera/libcameraservice/common/hidl/HidlProviderInfo.cpp b/services/camera/libcameraservice/common/hidl/HidlProviderInfo.cpp
+index 790c580..3244497 100644
+--- a/services/camera/libcameraservice/common/hidl/HidlProviderInfo.cpp
++++ b/services/camera/libcameraservice/common/hidl/HidlProviderInfo.cpp
+@@ -629,6 +629,13 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
+         return;
+     }
+ 
++    res = fixupSensorOrientation(mCameraCharacteristics);
++    if (OK != res) {
++        ALOGE("%s: Unable to turn the sensor orientation: %s (%d)",
++                __FUNCTION__, strerror(-res), res);
++        return;
++    }
++
+     auto stat = addDynamicDepthTags();
+     if (OK != stat) {
+         ALOGE("%s: Failed appending dynamic depth tags: %s (%d)", __FUNCTION__, strerror(-stat),
+@@ -814,6 +821,13 @@ HidlProviderInfo::HidlDeviceInfo3::HidlDeviceInfo3(
+                 return;
+             }
+ 
++            res = fixupSensorOrientation(mPhysicalCameraCharacteristics[id]);
++            if (OK != res) {
++                ALOGE("%s: Unable to turn the sensor orientation: %s (%d)",
++                        __FUNCTION__, strerror(-res), res);
++                return;
++            }
++
+             if (flags::color_temperature()) {
+                 res = addColorCorrectionAvailableModesTag(mPhysicalCameraCharacteristics[id]);
+                 if (OK != res) {

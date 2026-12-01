@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Runtime permissions of LineageOS's voice recorder (org.lineageos.recorder), granted at the
+    first start for every user (installed as
+    /product/etc/default-permissions/J606L_car-recorder.xml). None is fixed: each can be taken
+    away again in Settings.
+    The app records only with all three (PermissionManager.hasEssentialPermissions), and on a
+    car build the question for the phone state reads "Allow Recorder to make and manage phone
+    calls?": a "Don't allow" there leaves it unable to record.
+-->
+<exceptions>
+    <exception package="org.lineageos.recorder">
+        <permission name="android.permission.RECORD_AUDIO" fixed="false"/>
+        <permission name="android.permission.READ_PHONE_STATE" fixed="false"/>
+        <permission name="android.permission.POST_NOTIFICATIONS" fixed="false"/>
+    </exception>
+</exceptions>

@@ -172,6 +172,205 @@ the tablet has LineageOS's FFmpeg Codec2 service, as the notebook has (design an
 - Not done: DivX 3, E-AC-3, DTS, TrueHD (FFmpeg has them, the list does not name them); raw
   `.ac3` files (no Android extractor reads them).
 
+## Android Automotive variant: `lineage_J606L_car` (since 2026-12-01)
+
+The user on 2026-12-01: "Now lets develop AAOS firmware variant for the Lenovo tablet", then
+"keep all related to the tablets phone part. I want to save code related to the tablets phone
+firmware and create yet one automotive". So a second product beside the tablet's, not instead
+of it: `device/lenovo/J606L_car/` (product `lineage_J606L_car.mk`, `BoardConfig.mk`, idc files,
+default permissions), output `out/target/product/J606L_car/`. The tablet's product and its
+configuration are unchanged (its product variables were dumped before and after: identical);
+`device/lenovo/J606L/device.mk` only leaves `tablet_core_hardware.xml` out of a car product.
+
+```bash
+AOSP_DEVICE=J606L_car BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
+scripts/tab-flash.sh ~/aosp/out/target/product/J606L_car         # prints; --yes ERASES the tablet
+```
+
+What it is: the tablet's `device.mk` (kernel, Lenovo's vendor files, display, sound, cameras,
+the LTE modem and telephony, microG, the FFmpeg codecs) under AOSP's car interface, built the
+way LineageOS builds its car product for the Pixel Tablet (`device/google_car/tangorpro_car`):
+
+- `vendor/lineage/config/common_car.mk` (LineageOS's `common.mk` and `device/lineage/car`), AOSP's
+  car product in four parts (`packages/services/Car/car_product/build/car_*.mk`), and the phone
+  part: `telephony_vendor.mk` (the car makefiles add telephony's other parts themselves) and
+  LineageOS's `telephony.mk` (APN list, SIM toolkit, mobile data off until switched on);
+- the reference Vehicle HAL (a parked car with made-up values; no connection to a real car), the
+  audio control HAL and the broadcast radio HAL (made-up stations; the Radio app crashes without
+  one), from `device/lineage/car/lineage_car_vendor.mk` with their SELinux rules;
+- the car's feature list `car_core_hardware.xml` in place of the tablet's, the multi-window
+  feature for the home screen's map card, Google Maps in that card, this project's CarService
+  overlay, and the battery level in the top bar (`debug.systembar.battery=1`); the project's car
+  patches (storage of the headless system user, power menu, map card, Files app) apply as on the
+  notebook;
+- **landscape for good**: the panel is a portrait one (1200x2000); the display is turned a
+  quarter turn (`ro.surface_flinger.primary_display_orientation=ORIENTATION_90`, 2000x1200, the
+  way the tablet lay at `ROTATION_90`), and the touch screen and the pen with it
+  (`configs/idc/NVTCapacitive{TouchScreen,Pen}.idc`: `touch.orientation = ORIENTATION_90`; the
+  two values must match; the Pixel Tablet's car product uses 270 for both);
+- the tablet's identity: model "Lenovo TB-J606L", Lenovo's stock fingerprint, device name J606L
+  in every partition, so that `tab-flash.sh`, `tab-check.sh` and `tab-apps.sh` take it as it is
+  and microG's device check sees what it saw on the tablet.
+
+**What the first build lacked, found by the build-output check and not by the configuration
+check** (`~/aosp/logs/tab-car-2026-12-01/tests/test-car-image.sh`, 65 checks; `test-car-config.sh`,
+42 checks on the product variables, with the tablet's dump compared to the one before the change):
+
+| Missing | Why | Fix |
+|---|---|---|
+| All 180 lines of `vendor.prop` (audio features, radio, Bluetooth offload, `ro.hardware.egl=adreno`, ...), `odm.prop`, `product.prop`, `system_ext.prop`, and `require board=bengal` in `android-info.txt` | The build reads these files from the folder of the board configuration (`TARGET_DEVICE_DIR`), which is `J606L_car`, and does without when there are none | `BoardConfig.mk` names the tablet's files (`TARGET_VENDOR_PROP` and the others, `TARGET_BOARD_INFO_FILE`) |
+| Camera app, Gallery, Recorder, the charger animation | LineageOS adds them in `common_mobile.mk` and `common_mobile_full.mk`, which the car's `common_car.mk` does not inherit | Added to the product; the apps hold their runtime permissions from the first start (`configs/default-permissions`, as on the notebook's car image) |
+| Lenovo's names on the system partition | `car_generic_system.mk` sets them to `Android`, `car_generic`, `generic` | `PRODUCT_SYSTEM_*` in the product file |
+| A default notification sound (found by a code review, build of 14:00 UTC): the Driver's was empty | AOSP's `car_product.mk` names `Tethys.ogg`, which LineageOS's sound set lacks; the tablet gets `Argon.ogg` from `common_mobile.mk` | `ro.config.notification_sound=Argon.ogg` in the product; the check now looks for the file of each default sound. On a tablet set up before, the sound is set at the next media scan (`notification_sound_set` was never written) |
+| Network location (the same review) | Declared by `tablet_core_hardware.xml`, not by `car_core_hardware.xml`; microG provides it all the same | `configs/permissions/android.hardware.location.network.xml` (`frameworks/native` has no file for it alone) |
+| The Lenovo pen's input file turned with the display (the same review; not tried, no pen) | The tablet's `Vendor_beef_Product_dead.idc` has no `touch.orientation` | The car's own copy, listed before the line that inherits the tablet's `device.mk` (the first copy of a path wins) |
+
+The check now compares the vendor partition file by file with the tablet build's (2,038 files:
+equal, but the build's property files, the SELinux files, whose context files keep every
+tablet line, and 32 kernel modules built outside the kernel tree, whose code is identical and
+whose difference is the path to the kernel source written into them), and every property of
+the tablet's build after init's load order (equal but six that the car changes on purpose: the
+device type, two sounds, two LineageOS phone settings, `ro.lineage.device`). It leaves out
+`handheld_core_hardware.xml` and `tablet_core_hardware.xml`, which the car's list replaces.
+
+Kept on purpose:
+
+- **Bluetooth**: AOSP's car properties add the car's roles (music from a phone, hands-free
+  for a phone, its phone book and messages) to the tablet's own ones (sound to headphones);
+  the stack runs both directions of A2DP together.
+- Not in the car product: LineageOS's phone apps that the car has its own for (launcher,
+  Settings, dialer, keyboard, music player, Files), and Etar, Camelot, Twelve, Seedvault,
+  LineageParts.
+
+Sizes: `system`, `system_ext`, `product` and `vendor` 3.2 GB of the 6.0 GiB that `super` holds
+per slot (the tablet build: 2.8 GB). Build times on this PC: 60 minutes the first build, 8-15
+minutes after a change of the product or the board.
+
+**Installed on 2026-12-01** (the user: "Install, no copy": with the erase, without copying the
+files in Download). A car build cannot use the tablet's user data, so the install is
+`tab-flash.sh --yes` with its `-w`: it erased the apps, microG's setup and Download. The way back
+to the tablet build is `tab-flash.sh --yes ~/aosp/out/target/product/J606L`, again with an erase
+(the script names the product of the image and, found in Android, the one the tablet runs).
+**Never install the other product's update package** (the build's `lineage-*.zip` or `-ota.zip`,
+from recovery or LineageOS's updater): recovery checks a full package only by its `pre-device`
+against its own `ro.product.device` (`bootable/recovery/install/install.cpp`), and both products
+say J606L (`TARGET_OTA_ASSERT_DEVICE`, `DeviceName`), so it would take the package and keep the
+user data. Telling them apart there would need a device name of the car's own in its recovery
+and fastbootd, which the recovery's property file (built from the partitions' `build.prop`
+files) has no hook for; not done. `ro.lineage.device` tells the builds apart (`J606L`,
+`J606L_car`), but recovery does not look at it.
+
+**The first install (build of 10:53 UTC) restarted for ever**: the LineageOS rings, then a
+restart, until the bootloader gave up on slot a (the user: "I see rotating rings that I guess
+lineage boot logo", "and then reboot"). Read with a force-debuggable boot image made from the
+build's own (`~/aosp/tab/debug-boot/README.txt`; adb answers during the boot) and
+`~/aosp/logs/tab-car-2026-12-01/bootloop/capture.sh`, which saves logcat of each attempt:
+`sys.boot.reason.last` was `reboot,zycold-fatal2`, and the system server died at its first
+activity start, the car's home screen:
+
+```
+java.lang.AbstractMethodError: abstract method "void com.android.server.wm.LaunchParamsController$LaunchParamsModifier.flushLog()"
+    on receiver java.lang.Class<com.android.server.wm.CarLaunchParamsModifier>
+```
+
+In the source `flushLog()` is a default method of that interface, and the car's class (in
+`car-frameworks-service.jar`, `frameworks/opt/car/services`) has none of its own. In this
+build's `services.jar` the method was `PUBLIC ABSTRACT` (`dexdump -d`; the notebook's car build:
+`PUBLIC`). R8 optimizes `services.jar` on its own and does not see the car's jars, which come
+after it on the system server's classpath, so it treated the default body as unused and made
+the method abstract (why exactly it judged so was not traced). AOSP switches that optimization off by itself
+when jars follow `services` (`build/make/core/android_soong_config_vars.mk`), but LineageOS's
+`common.mk` sets `SYSTEM_OPTIMIZE_JAVA ?= true` first. Google's car builds set it to false
+(`device/google_car/common/pre_google_car.mk`), and so does `lineage_J606L_car.mk` now (the tablet
+product keeps the optimization). The build-output check has a 53rd check for it.
+
+**The build of 11:20 UTC (`ro.build.date` Tue Dec 1 11:19:58 UTC 2026) boots** (slot a written
+over the failed one, no second erase: the data had been made by the car build itself):
+`sys.boot_completed` 89 s after the restart, current user 10 ("Driver"), display 2000x1200 at
+`ROTATION_0`, `GLES: ... Adreno (TM) 610`, the car service, the vehicle HAL and the audio control
+HAL found, Google Maps in the home screen's map card, the battery in the top bar, 34 sensors,
+SIM loaded, SELinux enforcing, no crash (`~/aosp/logs/tab-car-2026-12-01/tests/test-car-tablet.sh`,
+`scripts/tab-check.sh`: all fine but Wi-Fi, which had no network chosen yet; results and the
+screenshot in `~/aosp/logs/tab-car-2026-12-01/tablet-1/`). `tab-apps.sh` installed Aurora Store,
+YouTube, VLC and Firefox (Google Maps is in the image). The build's own `boot.img` went back on `boot_a` at 11:46 UTC. **Switch USB debugging on with
+the build's own boot image, not on the debug one**: at every start Android sets the switch from
+`persist.sys.usb.config` (`AdbService.systemReady`), which the debug image supplies itself
+(`adb`), so the switch shows on there and a tap stores nothing; with `boot.img` back the tablet
+came up with MTP only, no adb interface, until the user switched it on again. **The "Allow USB
+debugging" dialog works under the car interface** (adb authorized at 11:56 UTC). On that boot
+(`ro.debuggable=0`, enforcing): `test-car-tablet.sh` and `tab-check.sh` without a problem, Wi-Fi
+connected (results in `~/aosp/logs/tab-car-2026-12-01/tablet-2/`). **The radio reported voice in
+service on UMTS and data in service over IWLAN** (Wi-Fi), with mobile data off (the default):
+on the tablet build the network had refused this SIM. No call and no mobile data were tried.
+SELinux refusals of that boot, not looked into: `system_app` (thread "AsyncTask #2") calling the
+vehicle, audio, audio control and car display services and looking up `suspend_control` and
+`tracing.proxy`; `carwatchdogd`, `carpowerpolicyd` and `adbroot` reading a `libutils.so` labelled
+`same_process_hal_file`; the shell's own reads of `tab-check.sh`.
+
+**The picture is upright and touch lands where the finger is** (the user, 2026-12-01: "picture is
+upright, touch work"): `ORIENTATION_90` for both stays. The pen was not tried (the user has
+none).
+
+**The cameras and the motion sensors were a quarter turn off, and are turned with the display
+since the build of 12:43 UTC** (`ro.build.date` Tue Dec 1 12:43:13 UTC 2026; a code review of the
+car product pointed at both). Their HALs report for the portrait panel: the camera's orientation
+as back 90 and front 270 (the user: "Camera works but shows picture 90 degree rotated"), the
+accelerometer with gravity on x when the tablet is held upright in landscape, where Android
+expects y (measured: (9.4, 0.2, 2.0)). Two patches of Android's own services, each switched on
+by a property of the car product with the display's number, 90:
+
+- `patches/frameworks/av/0001`, `debug.camera.orientation_turn=90`: the camera service subtracts
+  the turn from a back camera's orientation and adds it to a front camera's (the front camera
+  sees the turn from the other side); both become 0. Apps, the old camera API and the transform
+  of preview surfaces all read the fixed value.
+- `patches/frameworks/native/0001`, `debug.sensors.axes_turn=90`: the sensor service turns the
+  HAL's events right after it receives them, before anything uses them: x and y of the
+  accelerometer, gyroscope and the rest (bias and limited-axes flags too), the rotation vectors
+  composed with the turn, the device orientation's 0-3 shifted. What the service computes itself
+  (AOSP's gravity, game rotation vector, limited-axes sensors) follows. Events of a direct
+  channel (shared memory between the HAL and an app) are not turned.
+
+Not done through Qualcomm's sensor registry: it is rebuilt on `persist`, next to the factory
+calibration, which this project never writes. The tablet has no magnetometer, so no compass.
+Checked: a host test of the turning (`~/aosp/logs/tab-car-2026-12-01/tests/axes/axes-test.sh`,
+27 checks, including random orientations for which the turned rotation vector must agree with
+the turned accelerometer and magnetometer; with one sign of the formula flipped three fail),
+`dumpsys media.camera` back 0 and front 0, the accelerometer with the tablet upright in landscape
+(0, 9.7, -0.5) (`test-car-posture.sh landscape`), and the user's two photos: saved in landscape,
+4160x3120 and 3264x2448, rotation 0.
+
+**The speakers were in the portrait arrangement: both channels sounded from the middle of the
+tablet held in landscape.** Fixed in the build of 19:51 UTC (found by the same code review;
+measured with the user listening). The four Awinic amplifiers' channel arrangement
+(`aw882xx_spin_switch`) is set by the tablet's amplifier library from the rotation that
+Android's audio service sends to the audio HAL (`ro.audio.monitorRotation` in Lenovo's
+`vendor.prop`): `speaker_spin_<rotation>` in the mixer paths, and `speaker_spin_90` is `spin_270`.
+Two faults:
+
+- The car's display stays at rotation 0, so the audio service sent "rotation=0", the portrait
+  value. `patches/frameworks/base/0007` adds `debug.audio.rotation_turn` (90 in the car product)
+  to the rotation the HAL gets; Qualcomm's HAL then also takes stereo recording as landscape.
+- **The driver hands the arrangement to the speakers' module in the audio DSP, which takes it only
+  while the speakers play and starts every playback at `spin_0`.** A rotation sent while nothing
+  plays (at boot, and the car's display never turns) is lost: the kernel logs `aw_dsp_write_spin:
+  write spin failed`. Reading the switch while nothing plays fails as well and reports `spin_0`, so
+  such a reading says nothing. The amplifier library (`device/lenovo/J606L/amplifier`) now sends
+  the arrangement of the last rotation again when the speakers start (`output_stream_start`, the
+  first stream on them), and for the tablet product too: there every playback started in the
+  portrait arrangement until the tablet was turned while it played. Not yet built or heard on the
+  tablet product.
+
+Measured on the car build with `StereoTone` (`~/aosp/logs/tab-car-2026-12-01/speakers/`: a low
+tone in the left channel only, then a high one in the right only), `tinymix aw882xx_spin_switch`
+read during the playback (root): before the fix `spin_0`, and the user heard both tones "from
+the middle"; with `spin_270` written by hand during a playback, and on the fixed build with
+nothing written, the low tone on the left and the high one on the right. `test-car-speakers.sh`
+plays silence twice, with the DSP stopped in between, and wants `spin_270` both times.
+
+Not known yet: the boot animation (drawn for the portrait panel), Bluetooth in the car
+roles, a call and mobile data, and what the screen does when the tablet is turned (the car
+interface does not rotate).
+
 ## The way back to Lenovo's firmware
 
 The same fastboot restore as on 2026-11-28 (lenovo-tab project), from
@@ -312,7 +511,7 @@ installed, the user's two films in Download.
 | Touch, pen | The user worked Settings with the touch screen (2026-11-30); Android sees 2 touch screen devices and 1 stylus device. The pen not tried |
 | Wi-Fi | Works: connected to the user's network, ping answered; the factory MAC address from `persist` |
 | Bluetooth | On; nothing paired |
-| Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads. The boot race that left some boots silent is fixed (faults above). The amplifiers' speaker feedback ran with sound in boots 14 and 15 and stays off by default |
+| Sound | Heard by the user (2026-11-30); the audio service opens 5 output threads. The boot race that left some boots silent is fixed (faults above). The amplifiers' speaker feedback ran with sound in boots 14 and 15 and stays off by default. **Found on the car build on 2026-12-01: every playback started in the portrait speaker arrangement** until the tablet was turned while sound played (the car section has how it was measured); the amplifier library resends it at every start since then, not yet built for this product |
 | Cameras | 2; the user saw the camera's picture (2026-11-30) |
 | Sensors | 34 (accelerometer and gyroscope BMI220, light LTR578, proximity TMF8801, and the derived ones) |
 | Location | Works: Google Maps showed the user's position (2026-11-30, "Maps shows my position now"). Qualcomm's GNSS in the modem (`GNSS Hardware Model Name: qcom;MPSS.HA.1.0...KAMORTA`); first fix 63 s after Maps asked (the first ever on this tablet; two earlier requests of 19 and 68 s ended without one), then 48 fixes in a row, mean accuracy 29 m, with GPS, GLONASS and BeiDou (`dumpsys location`, `GNSS_KPI`). microG gives no network position (no online service) |

@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
-# Install a lineage_J606L build on the Lenovo Tab P11 LTE (TB-J606L), slot a, over fastboot.
-# Host side.
+# Install a build of the Lenovo Tab P11 LTE (TB-J606L) on it, slot a, over fastboot: the tablet
+# product lineage_J606L or the Android Automotive product lineage_J606L_car. Host side.
 #
-#   scripts/tab-flash.sh [--yes] IMAGE_DIR       IMAGE_DIR: out/target/product/J606L
+#   scripts/tab-flash.sh [--yes] IMAGE_DIR
+#       IMAGE_DIR: out/target/product/J606L (tablet) or out/target/product/J606L_car (car)
+#
+# Both products report the device name J606L, so the script names the product it is about to
+# write (ro.lineage.device of the image) and, found in Android, the one the tablet runs now.
+# The erase (-w) is what makes a change of product safe: a car build cannot use the tablet
+# build's user data, nor the other way round.
 #
 # The same steps as the stock restore of S320435 on 2026-11-28 (lenovo-tab project), with this
 # build's images:
@@ -56,6 +62,13 @@ for p in "${!img[@]}"; do
 done
 grep -q -x 'ro.product.vendor.device=J606L' "$dir/vendor/build.prop" 2>/dev/null \
     || die "$dir is not a J606L build (vendor/build.prop has no ro.product.vendor.device=J606L)"
+[[ -f "$dir/system/build.prop" ]] || die "no system/build.prop in $dir: it names the product (ro.lineage.device)"
+image_product="$(awk -F= '$1 == "ro.lineage.device" { print $2; exit }' "$dir/system/build.prop")"
+case "$image_product" in
+    J606L|J606L_car) ;;
+    *) die "$dir/system/build.prop names no known product (ro.lineage.device: '$image_product')" ;;
+esac
+echo "image: lineage_$image_product, from $dir"
 
 # --- Finding the tablet ------------------------------------------------------
 fb_var() {   # $1 serial, $2 variable -> its value (fastboot prints "name: value" on stderr)
@@ -83,6 +96,12 @@ elif [[ ${#tabs[@]} -eq 1 ]]; then
     [[ "$level" =~ ^[0-9]+$ ]] || die "could not read the battery level from Android"
     (( level >= MIN_LEVEL )) || die "battery at $level %; charge it to at least $MIN_LEVEL % first"
     echo "tablet found in Android, battery $level %"
+    running="$("$ADB" -s "$serial" shell getprop ro.lineage.device 2>/dev/null | tr -d '\r')" || true
+    if [[ "$running" == "$image_product" ]]; then
+        echo "the tablet runs lineage_$running, the same product"
+    else
+        echo "the tablet runs lineage_${running:-<unknown>}; this installs lineage_$image_product in its place"
+    fi
 else
     [[ -n "${TAB_SERIAL:-}" ]] || die "no J606L on adb; with the tablet already in the bootloader, set TAB_SERIAL"
     serial="$TAB_SERIAL"

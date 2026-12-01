@@ -8,6 +8,10 @@
 set -eo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 require_container
+# Only the VM and the notebook have this stage: every other device is a LineageOS product
+# whose kernel build-aosp.sh builds inline (the same rule as there).
+[[ "$AOSP_DEVICE" == virtio_x86_64* || "$AOSP_DEVICE" == tm1709* ]] \
+    || die "$AOSP_DEVICE has no kernel stage: build-aosp.sh builds its kernel inline"
 # The Automotive devices use the kernel of the device they are built on.
 [[ "$AOSP_DEVICE" != *_car ]] \
     || die "$AOSP_DEVICE has no kernel of its own; run this stage with AOSP_DEVICE=${AOSP_DEVICE%_car}"

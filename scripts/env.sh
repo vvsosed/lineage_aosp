@@ -29,6 +29,8 @@ export AOSP_IMAGE="${AOSP_IMAGE:-aosp-build:ubuntu24.04}"
 #           tm1709_car         the notebook, Android Automotive (device/xiaomi/, this project)
 #           J606L              the Lenovo Tab P11 LTE           (device/lenovo/, this project;
 #                              LineageOS product only, kernel built inline)
+#           J606L_car          the Lenovo Tab P11 LTE, Android Automotive (device/lenovo/,
+#                              this project; LineageOS product, kernel built inline)
 export AOSP_DEVICE="${AOSP_DEVICE:-virtio_x86_64}"
 export AOSP_VARIANT="${AOSP_VARIANT:-userdebug}"
 
@@ -114,7 +116,9 @@ kernel_source_hide() {
 # vendor folder (vendor/<vendor>/<device>, Lenovo's files from tab-extract.sh) stays, but
 # gets a ".find-ignore" for every other device, which makes the build's finder skip it:
 # its Android.bp imports the device folder's namespace, which is then gone.
-OWN_DEVICE_ONLY=(device/lenovo/J606L)
+# A folder's own device is its name, and its car variant (<name>_car) as well: the tablet's car
+# product (device/lenovo/J606L_car) is built on the tablet's folder and its vendor files.
+OWN_DEVICE_ONLY=(device/lenovo/J606L device/lenovo/J606L_car)
 install_project_device() {
     local project d rel o own_only vendor
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -124,9 +128,11 @@ install_project_device() {
         own_only=""
         for o in "${OWN_DEVICE_ONLY[@]}"; do [[ "$rel" == "$o" ]] && own_only=1; done
         vendor="${AOSP_SRC:?}/vendor/${rel#device/}"
-        if [[ -n "$own_only" && "${rel##*/}" != "$AOSP_DEVICE" ]]; then
+        if [[ -n "$own_only" && "${rel##*/}" != "$AOSP_DEVICE" && "${rel##*/}_car" != "$AOSP_DEVICE" ]]; then
             if [[ -e "${AOSP_SRC:?}/$rel" ]]; then
-                echo "=== taking $rel out of the source tree (it is built only for AOSP_DEVICE=${rel##*/}) ==="
+                local for_devices="AOSP_DEVICE=${rel##*/}"
+                [[ -d "$project/${rel}_car" ]] && for_devices+=" and ${rel##*/}_car"
+                echo "=== taking $rel out of the source tree (it is built only for $for_devices) ==="
                 rm -rf "${AOSP_SRC:?}/$rel"
             fi
             if [[ -d "$vendor" && ! -e "$vendor/.find-ignore" ]]; then

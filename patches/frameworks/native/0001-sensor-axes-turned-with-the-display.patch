@@ -1,0 +1,220 @@
+Sensor service: the motion sensors' axes turned for a device used in another orientation
+
+Applies to frameworks/native of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). Does nothing unless debug.sensors.axes_turn is set.
+
+The Lenovo Tab P11's car product (lineage_J606L_car) is used in landscape for good: its panel
+is a portrait one, and the display and the touch screen are turned a quarter turn
+(ro.surface_flinger.primary_display_orientation=ORIENTATION_90, touch.orientation in its idc
+files), so the device's natural orientation is landscape. Its sensor HAL still reports in the
+portrait panel's frame: measured on 2026-12-01 with the tablet held upright in landscape, the
+accelerometer read (9.4, 0.2, 2.0), gravity on x where Android expects y. Apps that use tilt,
+the game rotation vector or the device orientation were a quarter turn off. Changing the axes
+in Qualcomm's sensor registry would rebuild the registry on the persist partition, next to the
+factory calibration; this project does not touch persist.
+
+SensorAxesTurn.h turns one event: debug.sensors.axes_turn is 0, 90, 180 or 270, the
+counterclockwise angle by which the natural orientation is turned from the hardware's (the
+same number as the display's ORIENTATION_<n>). Vector sensors (accelerometer, gyroscope,
+magnetometer, gravity, linear acceleration, their uncalibrated forms with the bias, the
+limited-axes forms with their support flags) get their x and y turned, the rotation vectors
+are composed with the turn (q * r, r the rotation about z by -turn; w kept >= 0), and the
+device orientation sensor's 0-3 is shifted. Not covered: the deprecated orientation sensor,
+the heading sensor and pose sensors (the tablet's HAL has none of them).
+
+SensorService::threadLoop reads the property once and turns the HAL's events right after
+poll(), before the last values are recorded and before the fusion and the virtual sensors
+use them: what the service computes itself comes out turned without a second turn. Events of
+a sensor direct channel (shared memory between the HAL and an app) do not pass here and stay
+unturned. A change of the property takes a restart of the system server.
+
+Tested on the host (~/aosp/logs/tab-car-2026-12-01/tests/axes/: 27 checks against this
+header, including random orientations for which the turned rotation vector must agree with
+the turned accelerometer and magnetometer readings) and on the tablet
+(test-car-posture.sh).
+
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index 912d5cb..0150e6e 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -69,6 +69,7 @@
+ #include "SensorFusion.h"
+ #include "SensorInterface.h"
+ #include "SensorRecord.h"
++#include "SensorAxesTurn.h"
+ #include "SensorRegistrationInfo.h"
+ #include "SensorServiceUtils.h"
+ 
+@@ -1184,6 +1185,19 @@ bool SensorService::threadLoop() {
+     SensorDevice& device(SensorDevice::getInstance());
+ 
+     const int halVersion = device.getHalDeviceVersion();
++
++    // The motion sensors' axes turned for a device whose natural orientation is not the one its
++    // sensor hardware reports in (SensorAxesTurn.h). Read once: a change takes a restart.
++    int axesTurn = property_get_int32("debug.sensors.axes_turn", 0);
++    if (!SensorAxesTurn::isValidTurn(axesTurn)) {
++        ALOGE("debug.sensors.axes_turn=%d is not 0, 90, 180 or 270; the axes are not turned",
++              axesTurn);
++        axesTurn = 0;
++    } else if (axesTurn != 0) {
++        ALOGI("turning the motion sensors' axes by %d degrees (debug.sensors.axes_turn)",
++              axesTurn);
++    }
++
+     do {
+         ssize_t count = device.poll(mSensorEventBuffer, numEventMax);
+         if (count < 0) {
+@@ -1200,6 +1214,15 @@ bool SensorService::threadLoop() {
+         for (int i = 0; i < count; i++) {
+              mSensorEventBuffer[i].flags = 0;
+         }
++
++        // Turn the HAL's events before anything uses them, so that the last values, the fusion
++        // and the virtual sensors computed from them are in the turned frame too. Events of a
++        // direct channel go from the HAL to the app without passing here and stay unturned.
++        if (axesTurn != 0) {
++            for (int i = 0; i < count; i++) {
++                SensorAxesTurn::apply(mSensorEventBuffer[i], axesTurn);
++            }
++        }
+         ConnectionSafeAutolock connLock = mConnectionHolder.lock(mLock);
+ 
+         // Poll has returned. Hold a wakelock if one of the events is from a wake up sensor. The
+diff --git a/services/sensorservice/SensorAxesTurn.h b/services/sensorservice/SensorAxesTurn.h
+new file mode 100644
+index 0000000..7289e83
+--- /dev/null
++++ b/services/sensorservice/SensorAxesTurn.h
+@@ -0,0 +1,131 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <hardware/sensors.h>
++
++// The motion sensors' axes turned for a device whose natural orientation is not the one its
++// sensor hardware reports in: a tablet with a portrait panel that is used in landscape for good
++// (ro.surface_flinger.primary_display_orientation, touch.orientation in its idc files). Android
++// defines sensor axes in the device's natural orientation; without the turn, the accelerometer
++// of such a device held upright reads gravity on x instead of y.
++//
++// turn: 0, 90, 180 or 270, the counterclockwise angle by which the natural orientation is turned
++// from the hardware's: the same number as the display's ORIENTATION_<n>.
++namespace android {
++namespace SensorAxesTurn {
++
++inline bool isValidTurn(int turn) {
++    return turn == 0 || turn == 90 || turn == 180 || turn == 270;
++}
++
++// Components of a vector measured in the hardware's frame, in the turned frame.
++inline void turnXY(float& x, float& y, int turn) {
++    const float hx = x, hy = y;
++    switch (turn) {
++        case 90:  x = -hy; y = hx;  break;
++        case 180: x = -hx; y = -hy; break;
++        case 270: x = hy;  y = -hx; break;
++        default: break;
++    }
++}
++
++// The supported-axis flags of a limited-axes sensor: x and y trade places at a quarter turn.
++inline void turnFlags(float& fx, float& fy, int turn) {
++    if (turn == 90 || turn == 270) {
++        const float t = fx;
++        fx = fy;
++        fy = t;
++    }
++}
++
++// A rotation vector (x, y, z, w) maps device coordinates to world ones (SensorManager.
++// getRotationMatrixFromVector). With device coordinates turned, it becomes q * r, r being the
++// rotation about z by -turn (from turned components back to the hardware's). w is kept >= 0, as
++// apps that read only three values take w as the positive root.
++inline void turnQuaternion(float* q, int turn) {
++    constexpr float kHalf = 0.70710678f;
++    float s, c;   // sin and cos of -turn / 2
++    switch (turn) {
++        case 90:  s = -kHalf; c = kHalf;  break;
++        case 180: s = -1.0f;  c = 0.0f;   break;
++        case 270: s = -kHalf; c = -kHalf; break;
++        default: return;
++    }
++    const float x = q[0], y = q[1], z = q[2], w = q[3];
++    float nx = x * c + y * s;
++    float ny = y * c - x * s;
++    float nz = w * s + z * c;
++    float nw = w * c - z * s;
++    if (nw < 0) {
++        nx = -nx; ny = -ny; nz = -nz; nw = -nw;
++    }
++    q[0] = nx; q[1] = ny; q[2] = nz; q[3] = nw;
++}
++
++// Turns one event from the sensor HAL in place. Other sensor types, events of other kinds and
++// a turn of 0 are left as they are. Not covered: the deprecated orientation sensor (type 3), the
++// heading sensor (42) and pose sensors; this project's tablet has none of them from its HAL.
++inline void apply(sensors_event_t& e, int turn) {
++    if (turn == 0 || !isValidTurn(turn)) return;
++    float* d = e.data;
++    switch (e.type) {
++        case SENSOR_TYPE_ACCELEROMETER:
++        case SENSOR_TYPE_MAGNETIC_FIELD:
++        case SENSOR_TYPE_GYROSCOPE:
++        case SENSOR_TYPE_GRAVITY:
++        case SENSOR_TYPE_LINEAR_ACCELERATION:
++            turnXY(d[0], d[1], turn);
++            break;
++        case SENSOR_TYPE_MAGNETIC_FIELD_UNCALIBRATED:
++        case SENSOR_TYPE_GYROSCOPE_UNCALIBRATED:
++        case SENSOR_TYPE_ACCELEROMETER_UNCALIBRATED:
++            turnXY(d[0], d[1], turn);   // values
++            turnXY(d[3], d[4], turn);   // bias
++            break;
++        case SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES:
++        case SENSOR_TYPE_GYROSCOPE_LIMITED_AXES:
++            turnXY(d[0], d[1], turn);
++            turnFlags(d[3], d[4], turn);
++            break;
++        case SENSOR_TYPE_ACCELEROMETER_LIMITED_AXES_UNCALIBRATED:
++        case SENSOR_TYPE_GYROSCOPE_LIMITED_AXES_UNCALIBRATED:
++            turnXY(d[0], d[1], turn);
++            turnXY(d[3], d[4], turn);
++            turnFlags(d[6], d[7], turn);
++            break;
++        case SENSOR_TYPE_ROTATION_VECTOR:
++        case SENSOR_TYPE_GAME_ROTATION_VECTOR:
++        case SENSOR_TYPE_GEOMAGNETIC_ROTATION_VECTOR:
++            turnQuaternion(d, turn);
++            break;
++        case SENSOR_TYPE_DEVICE_ORIENTATION: {
++            // 0: upright in the natural orientation, 1: turned 90 degrees counterclockwise from
++            // it, 2: upside down, 3: turned 90 degrees clockwise.
++            const int v = static_cast<int>(d[0]);
++            if (v >= 0 && v <= 3 && static_cast<float>(v) == d[0]) {
++                d[0] = static_cast<float>((v - turn / 90 + 4) % 4);
++            }
++            break;
++        }
++        default:
++            break;
++    }
++}
++
++}  // namespace SensorAxesTurn
++}  // namespace android

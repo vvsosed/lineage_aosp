@@ -48,6 +48,7 @@ typedef struct aw882xx_dev {
     amplifier_device_t ampdev;
     struct audio_device *adev;
     struct pcm *aw882xx_pcm;
+    int rotation;   // the last "rotation" the HAL passed on (0, 90, 180, 270); -1 before the first
 } aw882xx_t;
 
 static aw882xx_t *aw882xx_dev = NULL;
@@ -74,7 +75,8 @@ exit:
     return ret;
 }
 
-static bool is_supported_feedback_on_device(snd_device_t snd_device) {
+// The devices that play through the four speakers (feedback and speaker arrangement).
+static bool is_speaker_device(snd_device_t snd_device) {
     switch (snd_device) {
         case SND_DEVICE_OUT_SPEAKER:
         case SND_DEVICE_OUT_SPEAKER_REVERSE:
@@ -84,10 +86,10 @@ static bool is_supported_feedback_on_device(snd_device_t snd_device) {
         case SND_DEVICE_OUT_SPEAKER_AND_HDMI:
         case SND_DEVICE_OUT_SPEAKER_AND_USB_HEADSET:
         case SND_DEVICE_OUT_SPEAKER_AND_ANC_HEADSET:
-            ALOGV("%d supports feedback", snd_device);
+            ALOGV("%d plays through the speakers", snd_device);
             return true;
         default:
-            ALOGV("%d does not support feedback", snd_device);
+            ALOGV("%d does not play through the speakers", snd_device);
             return false;
     }
 }
@@ -160,7 +162,7 @@ static int aw882xx_start_feedback(struct audio_device *adev, snd_device_t snd_de
 
     ALOGV("starting feedback");
 
-    if (!is_supported_feedback_on_device(snd_device) || aw882xx_dev->aw882xx_pcm ||
+    if (!is_speaker_device(snd_device) || aw882xx_dev->aw882xx_pcm ||
         !property_get_bool(AW_FEEDBACK_PROP, false)) {
         return 0;
     }
@@ -234,7 +236,7 @@ static int aw882xx_stop_feedback(struct audio_device *adev, snd_device_t snd_dev
 
     ALOGV("stopping feedback");
 
-    if (!is_supported_feedback_on_device(snd_device)) {
+    if (!is_speaker_device(snd_device)) {
         return -ENOTSUP;
     }
 
@@ -259,6 +261,53 @@ static int aw882xx_stop_feedback(struct audio_device *adev, snd_device_t snd_dev
     return 0;
 }
 
+// The speakers' arrangement for a rotation: Lenovo's mixer paths speaker_spin_<n>
+// (configs/audio/mixer_paths_bengal_idp.xml) set aw882xx_spin_switch, and the kernel driver hands
+// the value to the speakers' module in the audio DSP. That module takes it only while the speakers
+// play (the kernel logs "write spin failed" otherwise) and starts every playback at spin_0, the
+// portrait arrangement: measured on 2026-12-01, where a rotation sent while nothing played (at
+// boot, and the car product's display never turns) left both channels sounding from the middle of
+// the tablet held in landscape. So the arrangement is sent again when the speakers start
+// (aw882xx_output_stream_start), forced: audio_route writes only values it takes for changed.
+static void aw882xx_apply_spin(int rotation) {
+    char path[20];
+    struct audio_route *ar = aw882xx_dev->adev->audio_route;
+
+    snprintf(path, sizeof(path), "speaker_spin_%d", rotation);
+    audio_route_force_reset_and_update_path(ar, path);
+    audio_route_apply_and_update_path(ar, path);
+}
+
+// A stream starts: start_output_stream has opened and prepared its PCM, so the speakers' DSP
+// port runs. The arrangement is sent when this stream is the only one on the speakers; with
+// another one playing the port was already running and has it (and a forced reset would put the
+// portrait arrangement in for a moment).
+static int aw882xx_output_stream_start(__unused struct amplifier_device *device,
+                                       struct audio_stream_out *stream, __unused bool offload) {
+    struct stream_out *out = (struct stream_out *)stream;
+    struct audio_device *adev = aw882xx_dev->adev;
+    struct audio_usecase *usecase;
+    struct listnode *node;
+
+    if (!adev || aw882xx_dev->rotation < 0) {
+        return 0;
+    }
+    usecase = get_usecase_from_list(adev, out->usecase);
+    if (!usecase || !is_speaker_device(usecase->out_snd_device)) {
+        return 0;
+    }
+    list_for_each(node, &adev->usecase_list) {
+        struct audio_usecase *other = node_to_item(node, struct audio_usecase, list);
+        if (other != usecase && other->type == PCM_PLAYBACK &&
+            is_speaker_device(other->out_snd_device)) {
+            return 0;
+        }
+    }
+    ALOGV("speakers started: arrangement for rotation %d", aw882xx_dev->rotation);
+    aw882xx_apply_spin(aw882xx_dev->rotation);
+    return 0;
+}
+
 static int aw882xx_set_parameters(__unused struct amplifier_device *device,
                                   struct str_parms *parms) {
     int ret;
@@ -272,6 +321,11 @@ static int aw882xx_set_parameters(__unused struct amplifier_device *device,
             case 90:
             case 180:
             case 270:
+                if (val != aw882xx_dev->rotation) {
+                    ALOGI("rotation %d: speaker arrangement speaker_spin_%d", val, val);
+                }
+                aw882xx_dev->rotation = val;
+                // takes effect now if the speakers play, and at their next start in any case
                 sprintf(value, "speaker_spin_%d", val);
                 audio_route_apply_and_update_path(aw882xx_dev->adev->audio_route, value);
                 break;
@@ -331,6 +385,8 @@ static int aw882xx_module_open(const struct hw_module_t *module, const char *id,
     aw882xx_dev->ampdev.common.module = (struct hw_module_t *)module;
     aw882xx_dev->ampdev.common.close = aw882xx_device_close;
     aw882xx_dev->ampdev.set_parameters = aw882xx_set_parameters;
+    aw882xx_dev->ampdev.output_stream_start = aw882xx_output_stream_start;
+    aw882xx_dev->rotation = -1;
     aw882xx_dev->ampdev.set_feedback = aw882xx_set_feedback;
     aw882xx_dev->ampdev.calibrate = aw882xx_cali;
 

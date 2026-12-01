@@ -1,0 +1,28 @@
+// Runtime permissions that the tablet's camera, gallery and voice recorder (LineageOS's
+// Aperture, Glimpse and Recorder) hold from their first start in the car product. The file
+// names carry the device's name: two modules of the tree may not install the same path, and
+// the notebook's car product has files of its own for the same apps.
+
+prebuilt_etc {
+    name: "J606L_car_aperture_default_permissions",
+    src: "aperture.xml",
+    filename: "J606L_car-aperture.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "J606L_car_glimpse_default_permissions",
+    src: "glimpse.xml",
+    filename: "J606L_car-glimpse.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}
+
+prebuilt_etc {
+    name: "J606L_car_recorder_default_permissions",
+    src: "recorder.xml",
+    filename: "J606L_car-recorder.xml",
+    sub_dir: "default-permissions",
+    product_specific: true,
+}

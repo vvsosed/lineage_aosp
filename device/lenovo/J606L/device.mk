@@ -388,9 +388,13 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.verified_boot.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.verified_boot.xml
 
 # Tablet: without it app_widgets, home_screen and input_methods are missing, and the
-# launcher loops ("Service appwidget: not found").
+# launcher loops ("Service appwidget: not found"). Not in the car product (J606L_car), which
+# declares the car's own set (car_core_hardware.xml, android.hardware.type.automotive) and sets
+# PRODUCT_IS_AUTOMOTIVE in its first line, before this file is read.
+ifneq ($(PRODUCT_IS_AUTOMOTIVE),true)
 PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/tablet_core_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/tablet_core_hardware.xml
+endif
 
 # Vibrator: an ERM motor on the pmi632's LDO (/sys/class/leds/vibrator), at 2.4 V by the
 # device tree. The J606F's intensity control was a patch to vendor/qcom/opensource/vibrator,

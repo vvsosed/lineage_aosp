@@ -1,0 +1,60 @@
+Audio service: the rotation sent to the audio HAL turned for a device used in another orientation
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). Does nothing unless debug.audio.rotation_turn is set.
+
+The Lenovo Tab P11's car product (lineage_J606L_car) is used in landscape for good: its panel
+is a portrait one, and the display is turned a quarter turn
+(ro.surface_flinger.primary_display_orientation=ORIENTATION_90), so the display stays at
+rotation 0 while the tablet is held in landscape. With ro.audio.monitorRotation (Lenovo's
+vendor.prop) AudioService sends the display's rotation to the audio HAL ("rotation=0"), and
+the HAL and its speaker amplifier library read it in the panel's frame: Qualcomm's HAL takes 0
+as portrait for stereo recording (CAMERA_ROTATION_PORTRAIT), and the tablet's amplifier library
+(device/lenovo/J606L/amplifier) selects the mixer path speaker_spin_0, which sets the four
+Awinic amplifiers' aw882xx_spin_switch to spin_0 (read on the tablet on 2026-12-01). The tablet
+build held the same way is at ROTATION_90: speaker_spin_90, spin_270, and landscape recording.
+
+AudioService.onRotationUpdate adds debug.audio.rotation_turn (0, 90, 180 or 270, the same
+number as the display's ORIENTATION_<n>) to the rotation in the HAL's parameter, read at each
+update. The spatializer keeps the display's own rotation.
+
+diff --git a/services/core/java/com/android/server/audio/AudioService.java b/services/core/java/com/android/server/audio/AudioService.java
+index 7f9555c77..4a0e3ac94 100644
+--- a/services/core/java/com/android/server/audio/AudioService.java
++++ b/services/core/java/com/android/server/audio/AudioService.java
+@@ -2164,11 +2164,34 @@ public class AudioService extends IAudioService.Stub
+     void onRotationUpdate(Integer rotation) {
+         mSpatializerHelper.setDisplayOrientation((float) (rotation * Math.PI / 180.));
+         // use REPLACE as only the last rotation matters
+-        final String rotationParameter = "rotation=" + rotation;
++        final String rotationParameter = "rotation=" + halRotation(rotation);
+         sendMsg(mAudioHandler, MSG_ROTATION_UPDATE, SENDMSG_REPLACE, /*arg1*/ 0, /*arg2*/ 0,
+                 /*obj*/ rotationParameter, /*delay*/ 0);
+     }
+ 
++    /**
++     * The display rotation as the audio HAL takes it. On a device whose display is turned for
++     * good from its panel's own orientation (ro.surface_flinger.primary_display_orientation), the
++     * HAL and the speaker amplifiers it drives expect the rotation from the panel's orientation:
++     * debug.audio.rotation_turn (0, 90, 180 or 270, the same number as the display's
++     * ORIENTATION_<n>) is added. The spatializer keeps the display's own rotation.
++     */
++    private static int halRotation(int rotation) {
++        final int turn = SystemProperties.getInt("debug.audio.rotation_turn", 0);
++        if (turn == 0) {
++            return rotation;
++        }
++        if (turn != 90 && turn != 180 && turn != 270) {
++            Log.e(TAG, "debug.audio.rotation_turn=" + turn
++                    + " is not 0, 90, 180 or 270; the rotation is not turned");
++            return rotation;
++        }
++        final int turned = (rotation + turn) % 360;
++        Log.i(TAG, "display rotation " + rotation + " sent to the audio HAL as " + turned
++                + " (debug.audio.rotation_turn)");
++        return turned;
++    }
++
+     void onFoldStateUpdate(Boolean foldState) {
+         mSpatializerHelper.setFoldState(foldState);
+         // use REPLACE as only the last fold state matters

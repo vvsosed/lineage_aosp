@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Network location, which the tablet declares in tablet_core_hardware.xml and
+    car_core_hardware.xml does not. frameworks/native/data/etc has no file of its own for it.
+-->
+<permissions>
+    <feature name="android.hardware.location.network" />
+</permissions>
