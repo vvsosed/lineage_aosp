@@ -367,6 +367,16 @@ the middle"; with `spin_270` written by hand during a playback, and on the fixed
 nothing written, the low tone on the left and the high one on the right. `test-car-speakers.sh`
 plays silence twice, with the DSP stopped in between, and wants `spin_270` both times.
 
+**After a restart the screen stayed at "Android is starting…" until something was touched**
+(found by the user on 2026-12-02). The Driver user's start is finished only when a screen
+reports idle after the switch to it; here the system UI answers the switch about 2 s late, so
+the Driver's "Android is starting…" screen was already open and idle before it, and nothing
+reported again until a tap or the USB debugging dialog opened another screen.
+`patches/frameworks/base/0008` (switched on by `debug.wm.user_switch_idle_now=1` in this
+product only) runs that idle at once in this case. Fixed in the builds of 18:57 and 19:33 UTC
+on 2026-12-02: on the tablet the Driver started 0.6-0.8 s after the switch and the launcher came
+up by itself (`tests/tablet/car/test-user-switch.py`; `docs/notes/tablet-car.md` has the times).
+
 Not known yet: the boot animation (drawn for the portrait panel), Bluetooth in the car
 roles, a call and mobile data, and what the screen does when the tablet is turned (the car
 interface does not rotate).

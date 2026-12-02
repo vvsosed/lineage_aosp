@@ -65,6 +65,12 @@ want product/etc/build.prop debug.audio.rotation_turn 90
 python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(0 if any(sys.argv[2].encode() in z.read(n) for n in z.namelist() if n.endswith(".dex")) else 1)' \
     "$O/system/framework/services.jar" debug.audio.rotation_turn 2>/dev/null \
     && ok "services.jar reads debug.audio.rotation_turn" || bad "services.jar does not read debug.audio.rotation_turn"
+# The switch to the Driver at boot is finished at once when every resumed activity is already
+# idle (patches/frameworks/base/0008): without it "Android is starting..." stayed until a tap.
+want product/etc/build.prop debug.wm.user_switch_idle_now 1
+python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(0 if any(sys.argv[2].encode() in z.read(n) for n in z.namelist() if n.endswith(".dex")) else 1)' \
+    "$O/system/framework/services.jar" debug.wm.user_switch_idle_now 2>/dev/null \
+    && ok "services.jar reads debug.wm.user_switch_idle_now" || bad "services.jar does not read debug.wm.user_switch_idle_now"
 # ... and the amplifier library sends the speakers' arrangement again at every start of the
 # speakers (their DSP starts each playback in the portrait arrangement).
 python3 -I -c 'import sys; sys.exit(0 if sys.argv[2].encode() in open(sys.argv[1], "rb").read() else 1)' \

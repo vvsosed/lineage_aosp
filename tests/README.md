@@ -121,10 +121,11 @@ notebook's address or `localhost`.
 | `port/test-build-outputs.sh`, `test-display-patch.sh`, `test-resource-default.sh`, `test-qos-to-driver.sh`, `test-no-sdm-extension.sh`, `test-enforcing-policy.sh`, `test-iwlan-overlay.sh`, `test-audio-client-wait.sh`, `test-vendor-needed.py` | out (`J606L`) | The tablet's build output: images, the display patches, the policy, the overlays, every vendor library present. Read only |
 | `apps/test-microg-image.sh`, `apps/test-tab-apps-real-signers.sh` | out | microG in `/product`; `tab-apps.sh` with the real `apksigner` against a forged APK |
 | `ffmpeg/test-ffmpeg-image.sh` | out (`J606L`) | The FFmpeg codec service in the image |
-| `car/test-car-image.sh` | out (`J606L_car` and `J606L`) | 65 checks of the car build; `vendorcmp.py` and `effprops.py` compare it with the tablet's |
+| `car/test-car-image.sh` | out (`J606L_car` and `J606L`) | 67 checks of the car build; `vendorcmp.py` and `effprops.py` compare it with the tablet's |
 | `port/test-notebook-unchanged.sh [BASELINE]` | out (`tm1709_car`), a baseline list | The notebook's output byte-identical to a baseline of 2026-11-29: for the day a change must not touch the notebook, not for every run |
 | `port/check-needed.py`, `merge-blob-list.py` | Lenovo's dump | How `proprietary-files.txt` was made and checked |
 | `car/test-car-tablet.sh OUTDIR` | tablet | The running car build: reads only, one screenshot |
+| `car/test-user-switch.py [--log FILE]` | tablet after a restart, or a saved logcat | Did the Driver start by itself: user 10 running within 30 s of the switch (of the last boot in the log), no other activity created or resumed first, unlocked, FallbackHome finished (patch `frameworks/base/0008`). On the tablet it reads the log again for up to 60 s; exit code 100 when it could not read one. Reads only |
 | `car/test-car-posture.sh landscape\|portrait` | tablet held still | The accelerometer as Android passes it on: reads only |
 | `car/test-car-speakers.sh` | tablet, `adb root`, a silent moment | Plays silence twice and reads the amplifiers' arrangement during playback |
 | `car/speakers/StereoTone.java` | `stereotone.dex`, a listener | A low tone left, a high tone right |

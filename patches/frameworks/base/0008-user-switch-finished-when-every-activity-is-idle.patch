@@ -1,0 +1,70 @@
+Window manager: a user switch is finished at once when no activity will report idle
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). Does nothing unless debug.wm.user_switch_idle_now is set.
+
+At boot a car build switches from the headless system user to the Driver (user 10).
+startUserSwitchTransition puts the user into ActivityTaskSupervisor.mStartingUsers, and only the
+next activityIdleInternal, when an activity reports idle, calls finishUserSwitch ->
+finishUserBoot for it: until then the user is not even running locked, so it is never unlocked,
+and car Settings' FallbackHome ("Android is starting...") waits for ACTION_USER_UNLOCKED.
+
+On the Lenovo Tab P11's car product (lineage_J606L_car) the system UI answers the switch's
+observers late (UserTrackerImpl about 2 s), so the Driver's FallbackHome, started by the system
+server for the boot user, was already resumed and idle when the switch came (18:21:52.5 against
+18:21:53.7 on 2026-12-02). moveUserToForeground started the home again, which only moved its task
+to the front: nothing changed state, nothing reported idle, and the Driver started 272 s later,
+when the USB debugging dialog opened (a tap on the bottom bar did the same). On the notebook the
+switch always came before FallbackHome resumed, and that resume's idle finished it.
+
+After moveUserToForeground, with debug.wm.user_switch_idle_now set, the new user still in
+mStartingUsers, its activity on top resumed and already idle, and every resumed activity idle
+(RootWindowContainer.allResumedActivitiesIdle), the supervisor's idle is scheduled at once: the
+idle that would come with the next activity. In every other case nothing changes: a home started
+by the switch, or one still to report, reports idle itself, and one paused or stopped (for sleep,
+2026-12-01) brings an idle through the stop path (addToStopping, or the end of the transition).
+
+diff --git a/services/core/java/com/android/server/wm/WindowManagerService.java b/services/core/java/com/android/server/wm/WindowManagerService.java
+--- a/services/core/java/com/android/server/wm/WindowManagerService.java
++++ b/services/core/java/com/android/server/wm/WindowManagerService.java
+@@ -4264,6 +4264,40 @@ public class WindowManagerService extends IWindowManager.Stub
+         } else {
+             mAtmService.mInternal.resumeTopActivities(false /* scheduleIdle */);
+         }
++        scheduleIdleIfNoneWillReport(newUserId);
++    }
++
++    /**
++     * A user switch is finished, and the new user's start completed, by the next idle of the
++     * activity supervisor (ActivityTaskSupervisor.mStartingUsers). When the new user's top
++     * activity was already resumed and idle before the switch, as its home is when it was started
++     * for the boot user before the switch, the switch changes nothing in it, no activity reports
++     * idle again, and the user waits until another activity opens. With
++     * debug.wm.user_switch_idle_now set, the idle is run at once in that case only: when the top
++     * activity is still to report, or was started, paused or stopped by the switch, an idle comes
++     * from it or from the stop path as before.
++     */
++    private void scheduleIdleIfNoneWillReport(@UserIdInt int newUserId) {
++        if (!SystemProperties.getBoolean("debug.wm.user_switch_idle_now", false)) {
++            return;
++        }
++        synchronized (mGlobalLock) {
++            final ActivityTaskSupervisor supervisor = mRoot.mTaskSupervisor;
++            boolean starting = false;
++            for (int i = supervisor.mStartingUsers.size() - 1; i >= 0; i--) {
++                starting |= supervisor.mStartingUsers.get(i).mHandle.getIdentifier() == newUserId;
++            }
++            final ActivityRecord top = mRoot.getTopResumedActivity();
++            if (!starting || top == null || top.mUserId != newUserId
++                    || !top.isState(ActivityRecord.State.RESUMED) || !top.idle
++                    || !mRoot.allResumedActivitiesIdle()) {
++                return;
++            }
++            Slog.i(TAG, "User " + newUserId + " in front, " + top.shortComponentName
++                    + " resumed and idle before the switch: idle now, to finish the switch"
++                    + " (debug.wm.user_switch_idle_now)");
++            supervisor.scheduleIdle();
++        }
+     }
+ 
+     /* Called by WindowState */

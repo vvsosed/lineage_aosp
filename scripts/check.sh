@@ -116,7 +116,7 @@ if [[ -n "$images" ]]; then
         run "tablet image: microG"                       "$T/apps/test-microg-image.sh"
         run "tablet image: FFmpeg codec service"         "$T/ffmpeg/test-ffmpeg-image.sh"
     else skip "tablet image tests (11)" "no build output in $tab"; fi
-    if [[ -f "$car/vendor.img" && -f "$tab/vendor.img" ]]; then run "car image (65 checks)" "$T/car/test-car-image.sh"
+    if [[ -f "$car/vendor.img" && -f "$tab/vendor.img" ]]; then run "car image (67 checks)" "$T/car/test-car-image.sh"
     else skip "car image" "needs the build output of J606L_car and J606L"; fi
     if [[ -f "$AOSP_OUT/host/linux-x86/framework/apksigner.jar" ]]; then
         run "tab-apps.sh with the real apksigner and a forged APK" "$T/apps/test-tab-apps-real-signers.sh"

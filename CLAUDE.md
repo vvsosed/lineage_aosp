@@ -21,7 +21,7 @@ This file holds what applies to every task. The history (what was built, measure
 | Before working on | Read |
 |---|---|
 | Any build, the sync, memory, what is left in the build output | `docs/notes/build.md` |
-| A patch to the source tree (the list of all thirty-four) | `docs/notes/patches.md` |
+| A patch to the source tree (the list of all thirty-five) | `docs/notes/patches.md` |
 | The VM: QEMU's window, GPU address, screenshots, swallowed taps | `docs/notes/vm.md` |
 | The notebook's device folder, GRUB entries, reaching it over adb, the touchpad key | `docs/notes/notebook.md` |
 | Installing a build on the notebook; slots; which build it ran when; a first boot that ends in recovery | `docs/notes/notebook-updates.md` |

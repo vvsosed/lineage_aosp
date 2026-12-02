@@ -156,6 +156,13 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     debug.systembar.battery=1
 
+# The switch to the Driver at boot finished at once when every resumed activity is already idle
+# (patches/frameworks/base/0008). Here the system UI answers the switch about 2 s late, the
+# Driver's "Android is starting..." screen is resumed and idle before it, and without this the
+# Driver started only when something else opened: a tap, the USB debugging dialog (2026-12-02).
+PRODUCT_PRODUCT_PROPERTIES += \
+    debug.wm.user_switch_idle_now=1
+
 PRODUCT_CHARACTERISTICS := automotive
 
 PRODUCT_NAME := lineage_J606L_car
