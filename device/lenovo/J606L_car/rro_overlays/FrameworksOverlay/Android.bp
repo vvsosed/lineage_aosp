@@ -1,0 +1,22 @@
+//
+// The Lenovo Tab P11's car product (lineage_J606L_car): AOSP's car alert dialog in landscape
+// with its custom panel below the message instead of over it. See AndroidManifest.xml and
+// res/layout-car/car_alert_dialog.xml.
+//
+// car-resource-common gives the dialog's dimensions and colours, as for AOSP's car overlay
+// (packages/services/Car/car_product/rro/overlay-visual/androidRRO).
+//
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+runtime_resource_overlay {
+    name: "J606LCarFrameworksOverlay",
+    resource_dirs: ["res"],
+    manifest: "AndroidManifest.xml",
+    product_specific: true,
+    certificate: "platform",
+    static_libs: [
+        "car-resource-common",
+    ],
+}

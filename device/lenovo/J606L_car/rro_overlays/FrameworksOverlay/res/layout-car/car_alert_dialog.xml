@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  ~ Copyright (C) 2023 The Android Open Source Project
+  ~
+  ~ Licensed under the Apache License, Version 2.0 (the "License");
+  ~ you may not use this file except in compliance with the License.
+  ~ You may obtain a copy of the License at
+  ~
+  ~      http://www.apache.org/licenses/LICENSE-2.0
+  ~
+  ~ Unless required by applicable law or agreed to in writing, software
+  ~ distributed under the License is distributed on an "AS IS" BASIS,
+  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  ~ See the License for the specific language governing permissions and
+  ~ limitations under the License.
+  -->
+
+<!--
+  AOSP's car alert dialog in landscape (packages/services/Car/car_product/rro/overlay-visual/
+  androidRRO/res/layout-car/car_alert_dialog.xml) with its left column a vertical LinearLayout
+  in place of a RelativeLayout. AOSP puts the message panel and the custom panel both below the
+  title, at the same place, so a dialog with a message and a view of its own drew the two over
+  each other: the "Always allow from this computer" checkbox of the USB debugging dialog lay over
+  the key's fingerprint (2026-12-02). Here the title, the message and the custom panel follow one
+  another, as in the framework's alert_dialog_material.xml; the message panel has the weight, so
+  a message taller than the window shrinks and scrolls and the custom panel stays on the screen;
+  and the custom panel's parent is a LinearLayout, as AlertController expects when a dialog has
+  a list and a view of its own (it casts the panel's layout parameters to LinearLayout's; in
+  AOSP's RelativeLayout that throws). The portrait layout (layout-port-car) stacks the two in a
+  ScrollView and stays AOSP's.
+  The title, the button bar and the message style are the framework's names, which AOSP's car
+  overlay replaces in turn.
+-->
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@*android:id/parentPanel"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="start|top"
+    android:background="@drawable/car_alert_dialog_bg"
+    android:padding="@dimen/car_alert_dialog_padding"
+    android:orientation="horizontal">
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:layout_weight="1">
+        <include layout="@*android:layout/car_alert_dialog_title" />
+        <FrameLayout
+            android:id="@*android:id/contentPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:padding="@dimen/car_alert_dialog_padding">
+            <ScrollView
+                android:id="@*android:id/scrollView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToPadding="false">
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+                    <Space
+                        android:id="@*android:id/textSpacerNoTitle"
+                        android:visibility="gone"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp" />
+                    <TextView
+                        android:id="@android:id/message"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        style="@*android:style/CarDialogMessageText"/>
+                    <!-- we don't need this spacer, but the id needs to be here for compatibility -->
+                    <Space
+                        android:id="@*android:id/textSpacerNoButtons"
+                        android:visibility="gone"
+                        android:layout_width="match_parent"
+                        android:layout_height="0dp" />
+                </LinearLayout>
+            </ScrollView>
+        </FrameLayout>
+        <FrameLayout
+            android:id="@*android:id/customPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_margin="@dimen/car_alert_dialog_padding"
+            android:minHeight="@dimen/car_alert_dialog_content_min_height">
+            <FrameLayout
+                android:id="@android:id/custom"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+        </FrameLayout>
+    </LinearLayout>
+    <include layout="@*android:layout/car_alert_dialog_button_bar"/>
+
+
+</LinearLayout>

@@ -71,6 +71,32 @@ want product/etc/build.prop debug.wm.user_switch_idle_now 1
 python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(0 if any(sys.argv[2].encode() in z.read(n) for n in z.namelist() if n.endswith(".dex")) else 1)' \
     "$O/system/framework/services.jar" debug.wm.user_switch_idle_now 2>/dev/null \
     && ok "services.jar reads debug.wm.user_switch_idle_now" || bad "services.jar does not read debug.wm.user_switch_idle_now"
+# The car's alert dialog in landscape with the custom panel below the message, not over it (the
+# "Always allow" checkbox of the USB debugging dialog): this product's static framework overlay
+# replaces AOSP's layout-car/car_alert_dialog.xml and comes after AOSP's car overlay (priority).
+HOSTBIN="${AOSP_OUT:-$HOME/aosp/out}/host/linux-x86/bin"
+AAPT2="${AAPT2:-$HOSTBIN/aapt2}" IDMAP2="${IDMAP2:-$HOSTBIN/idmap2}"
+rro="$O/product/overlay/J606LCarFrameworksOverlay.apk"
+there product/overlay/J606LCarFrameworksOverlay.apk
+if [[ -x "$AAPT2" && -x "$IDMAP2" ]]; then
+    r="$(python3 -I "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/dialoglayout.py" "$AAPT2" "$rro" 2>&1)" \
+        && ok "J606LCarFrameworksOverlay: the dialog's custom panel below its message, in a LinearLayout, the message shrinking first" \
+        || bad "J606LCarFrameworksOverlay layout: $(grep -v '^ok' <<<"$r" | tr '\n' ' ' | cut -c1-200)"
+    m="$("$AAPT2" dump xmltree --file AndroidManifest.xml "$rro" 2>/dev/null)"
+    [[ "$m" =~ targetPackage\([^\)]*\)=\"android\" && "$m" =~ isStatic\([^\)]*\)=true ]] \
+        && [[ "$m" =~ priority\([^\)]*\)=([1-9][0-9]*) ]] \
+        && ok "J606LCarFrameworksOverlay: static, for android, priority ${BASH_REMATCH[1]}" \
+        || bad "J606LCarFrameworksOverlay: not a static overlay of android with a priority above 0"
+    # What it replaces in the framework: the dialog layout only (car-resource-common, linked in for
+    # the dimensions, also holds colours of the framework's names).
+    idm="$(mktemp -d)"
+    "$IDMAP2" create --target-apk-path "$O/system/framework/framework-res.apk" --overlay-apk-path "$rro" \
+        --idmap-path "$idm/o.idmap" --policy public --policy product --policy signature > /dev/null 2>&1
+    mapped="$("$IDMAP2" dump --idmap-path "$idm/o.idmap" 2>/dev/null | sed -n -E 's/^ *0x01[0-9a-f]{6} -> 0x[0-9a-f]+ \(([^ ]+) -> .*/\1/p' | sort | tr '\n' ' ')"
+    rm -rf "$idm"
+    [[ "$mapped" == "layout/car_alert_dialog " ]] && ok "J606LCarFrameworksOverlay replaces layout/car_alert_dialog only" \
+        || bad "J606LCarFrameworksOverlay replaces: '${mapped% }'"
+else bad "no aapt2 or idmap2 in $HOSTBIN: the overlay's layout, manifest and resources not checked"; fi
 # ... and the amplifier library sends the speakers' arrangement again at every start of the
 # speakers (their DSP starts each playback in the portrait arrangement).
 python3 -I -c 'import sys; sys.exit(0 if sys.argv[2].encode() in open(sys.argv[1], "rb").read() else 1)' \

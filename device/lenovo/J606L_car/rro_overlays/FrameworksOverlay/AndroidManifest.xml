@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Static, and after AOSP's car overlay (android.car.visual.rro, also on the product partition,
+  without a priority): with no overlay configuration file, the static overlays of a partition
+  are ordered by android:priority (frameworks/base/core/java/com/android/internal/content/om/
+  OverlayConfig.java), and the later one's value wins for the same configuration.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+          package="android.overlay.j606l_car">
+    <application android:hasCode="false" />
+    <overlay android:targetPackage="android"
+             android:isStatic="true"
+             android:priority="10"
+             android:resourcesMap="@xml/overlays" />
+</manifest>

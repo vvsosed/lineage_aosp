@@ -163,6 +163,12 @@ PRODUCT_PRODUCT_PROPERTIES += \
 PRODUCT_PRODUCT_PROPERTIES += \
     debug.wm.user_switch_idle_now=1
 
+# The car's alert dialog in landscape with its custom panel below the message: AOSP's layout
+# drew the two over each other, and the "Always allow from this computer" checkbox of the USB
+# debugging dialog lay over the key's fingerprint (2026-12-02; rro_overlays/FrameworksOverlay).
+PRODUCT_PACKAGES += \
+    J606LCarFrameworksOverlay
+
 PRODUCT_CHARACTERISTICS := automotive
 
 PRODUCT_NAME := lineage_J606L_car

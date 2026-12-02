@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one framework resource this overlay replaces. Without this map it also replaced, by
+     name, nine framework colours that car-resource-common holds (car_background, car_blue_50,
+     ...; idmap2 dump), with AOSP's values but at this overlay's priority. -->
+<overlay>
+    <item target="layout/car_alert_dialog" value="@layout/car_alert_dialog" />
+</overlay>

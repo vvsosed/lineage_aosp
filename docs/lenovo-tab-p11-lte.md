@@ -377,6 +377,14 @@ product only) runs that idle at once in this case. Fixed in the builds of 18:57 
 on 2026-12-02: on the tablet the Driver started 0.6-0.8 s after the switch and the launcher came
 up by itself (`tests/tablet/car/test-user-switch.py`; `docs/notes/tablet-car.md` has the times).
 
+**"Always allow from this computer" lay over the key's fingerprint in "Allow USB debugging?"**
+(2026-12-02): AOSP's landscape car dialog puts its message and its custom view at the same place.
+This product's framework overlay (`rro_overlays/FrameworksOverlay`) places the view below the
+message (since the build of 20:40 UTC in a vertical column where a long message scrolls); in the
+build of 20:02 UTC, checked on the tablet by the resource lookup
+(`tests/tablet/car/test-car-dialog.sh`) and seen right by the user; the build of 20:40 UTC not yet
+looked at.
+
 Not known yet: the boot animation (drawn for the portrait panel), Bluetooth in the car
 roles, a call and mobile data, and what the screen does when the tablet is turned (the car
 interface does not rotate).

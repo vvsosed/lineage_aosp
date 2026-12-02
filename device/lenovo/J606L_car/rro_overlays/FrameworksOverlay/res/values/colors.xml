@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- As in AOSP's car overlay (overlay-visual/androidRRO/res/values/colors.xml), for
+     drawable/car_alert_dialog_bg.xml. -->
+<resources>
+    <color name="car_alert_dialog_background_color">@color/car_surface_2</color>
+</resources>
