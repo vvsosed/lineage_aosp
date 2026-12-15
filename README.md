@@ -1,5 +1,7 @@
 # Android 17 from the LineageOS source tree: a QEMU VM, a notebook and a tablet
 
+[![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
+
 Scripts, device configurations and patches that build Android 17 from the LineageOS source tree (`lineage-24.0`) in a Docker container, for three machines:
 
 | Machine | Products | State on 2026-12-01 | Guide |
