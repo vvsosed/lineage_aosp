@@ -45,7 +45,7 @@ run() {
 
 # --- Syntax ------------------------------------------------------------------
 # Every shell script here is bash, except the ones that run on a device (Android's sh).
-mapfile -t sh_files < <(git ls-files -co --exclude-standard -- 'scripts/*.sh' 'tests/*.sh' 'tests/**/*.sh' 'device/**/*.sh' | sort -u)
+mapfile -t sh_files < <(git ls-files -co --exclude-standard -- 'scripts/*.sh' 'tests/*.sh' 'tests/**/*.sh' 'device/**/*.sh' 'docs/**/*.sh' | sort -u)
 bad_sh=()
 for f in "${sh_files[@]}"; do bash -n "$f" 2>/dev/null || bad_sh+=("$f"); done
 (( ${#bad_sh[@]} )) && bad "shell syntax (${#sh_files[@]} files)" "${bad_sh[*]}" || ok "shell syntax (${#sh_files[@]} files)"

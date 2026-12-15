@@ -254,7 +254,8 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | `device/shared/apps/google/` | Android Automotive and the tablet: the definitions that make microG and Google Maps preinstalled apps, with their permissions. The APK files stay in `~/aosp/apps/`; the build copies both into the source tree when the files are there |
 | `device/shared/products/BoardConfigLocalApps.mk` | Android Automotive and the tablet: the one board setting those apps need (microG's native libraries are installed next to its APK as plain files) |
 | `patches/` | Changes to the source tree itself (thirty-five on 2026-12-02, each listed with what it does in `docs/notes/patches.md`), one file per change with its reason at the top, under the path of the repository it applies to. Applied by `build-aosp.sh`, taken out by `sync.sh` before it runs `repo sync`. A patch can be edited or removed here: the build keeps a copy of what it applied in the source tree (`.project-patches`) and takes the old version out first |
-| `docs/hardware/tm1709/` | Notebook: hardware inventory and the script that collected it |
+| `docs/hardware/collect-hw.sh` | Collects a computer's hardware inventory (run it there, under any Linux) into `docs/hardware/<model>/` |
+| `docs/hardware/tm1709/` | Notebook: its hardware inventory |
 | `docs/lineageos-x86_64-qemu.md` | The procedure that worked, in detail: commands under each script, problems and their causes, measured times and sizes |
 | `docs/notebook.md`, `docs/automotive.md`, `docs/lenovo-tab-p11-lte.md` | The guides to the notebook, to the Android Automotive builds and to the tablet, each with its state tables |
 | `docs/notes/` | One note per topic with the history: what was built and measured, what went wrong and why. `CLAUDE.md` has the list |
