@@ -266,6 +266,14 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | `scripts/tab-check.sh` | Tablet: reads over adb whether each piece of hardware works; changes nothing |
 | `scripts/tab-apps.sh`, `scripts/apk-signers.java` | Tablet: installs the apps that are downloaded, not built, after comparing each file's signers with a pinned certificate |
 
+## Licence
+
+This project's own files are under the Apache License 2.0 (`LICENSE`), the licence of AOSP and LineageOS. These keep their own terms:
+
+- `patches/`: each patch changes another project and is under that project's licence (FFmpeg's LGPL, the kernel's GPL-2.0, Apache 2.0 for most of the rest).
+- `device/x86_64_pc/tm1709/firmware/`: Intel's and Realtek's firmware from linux-firmware, with their licence files beside them.
+- Files with a notice of their own (The Linux Foundation's BSD-3-Clause files under `device/arm64_tablet/J606L/configs/` and the carrier list in its `rro_overlays/`) and configuration files taken from Lenovo's firmware or from upstream device trees: their owners' terms, as in LineageOS's device trees. None of Lenovo's binaries are here: `tab-extract.sh` takes them from the user's own copy of the stock package into `vendor/lenovo/J606L` of the source tree.
+
 ## Sources
 
 - LineageOS wiki, "Building and installing for libvirt QEMU virtual machine": https://wiki.lineageos.org/libvirt-qemu

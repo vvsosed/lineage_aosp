@@ -152,4 +152,4 @@ What the reader did: **it returned wrong data, without any error, for a read tha
 
 Also kept, because they are not about the card: the boot log service (kernel log and logcat of the last three boots on the `bootlog` partition), `tm1709-diskguard` (until 2026-11-19, when the hard disk became a storage in Files), the boot-disk parameter, the launcher's restart of the map, `card-write.sh` and `card-check.py` (they work on any disk), and `vm-run.sh --card FILE` without `--sata`, which puts a disk file into an emulated USB reader.
 
-The last commit with the workarounds is `40d2b66`; its `README.md` and `CLAUDE.md` have the full account, with every measurement. Logs and test tools: `~/aosp/logs/tm1709-car-restart-2026-11-15-2332/`, `~/aosp/logs/tm1709-car-first-boot-2026-11-15/`, `~/aosp/logs/notebook-check-20261116-083840` (the six clean boots).
+The last commit with the workarounds is `e684e4b`; its `README.md` and `CLAUDE.md` have the full account, with every measurement. Logs and test tools: `~/aosp/logs/tm1709-car-restart-2026-11-15-2332/`, `~/aosp/logs/tm1709-car-first-boot-2026-11-15/`, `~/aosp/logs/notebook-check-20261116-083840` (the six clean boots).
