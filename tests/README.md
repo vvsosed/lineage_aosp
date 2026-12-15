@@ -20,7 +20,8 @@ scripts/check.sh --all       # all three
 ```
 
 One line per test (`ok`, `FAIL`, or `skip` with what is missing); the exit code is the number
-of failures. Run it after a change of a script, of a device folder or of a patch, and before a
+of failures. On GitHub, `.github/workflows/check.yml` runs `scripts/check.sh` without options on
+every pull request (Ubuntu 24.04; the logs of failed checks are printed in the job's last step). Run it after a change of a script, of a device folder or of a patch, and before a
 commit. On 2026-12-01 the first run of all tests after two days found two that had gone stale
 without anyone noticing (`test-tab-flash.sh` and `test-amplifier.sh`: the scripts they test had
 changed); that is what the runner is for.

@@ -80,7 +80,7 @@ For the user: `README.md` (short guide, state of each machine), `docs/notebook.m
 - Only one VM runs at a time (all forward port 5555). A VM started from a tool call that only adb looks at gets `--headless`: the window takes the keyboard while the user may be typing. Do not shut the user's VM down for a build without asking.
 - Run multi-hour steps with `container.sh -d NAME`, never in the foreground of a tool call. Do not edit a container-side script while its container runs: bash reads a script as it executes it, and the project directory is bind-mounted into the container.
 - A patch applies to every device's build: new behaviour is off unless a property of the one product switches it on.
-- Commit only when asked.
+- Commit only when asked, and push only when asked. The repository is public on GitHub (since 2026-12-15), and its `master` takes changes only through pull requests, squash-merged: commit on a branch, never on `master`. `.github/workflows/check.yml` runs `scripts/check.sh` on each pull request.
 
 ## Commands
 
