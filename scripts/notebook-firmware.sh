@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Notebook (TM1709): copy the firmware files that the LineageOS tree does not carry from
-# this PC's linux-firmware packages into device/xiaomi/tm1709/firmware/. Runs on the host.
+# this PC's linux-firmware packages into device/x86_64_pc/tm1709/firmware/. Runs on the host.
 #
 #   scripts/notebook-firmware.sh            copy the files (safe to re-run)
 #   scripts/notebook-firmware.sh --check    only report what is present
 #
-# Files (see device/xiaomi/tm1709/firmware/Android.bp):
+# Files (see device/x86_64_pc/tm1709/firmware/Android.bp):
 #   rtl_bt/rtl8821c_fw.bin, rtl_bt/rtl8821c_config.bin   Bluetooth of the RTL8821CE
 #   i915/kbl_dmc_ver1_04.bin                             display power management, UHD 620
 set -euo pipefail
@@ -14,7 +14,7 @@ source "$here/scripts/env.sh"
 
 src="${FIRMWARE_SRC:-/usr/lib/firmware}"
 lic="${FIRMWARE_LICENSES:-/usr/share/licenses}"
-dst="$here/device/xiaomi/tm1709/firmware"
+dst="$here/device/x86_64_pc/tm1709/firmware"
 files=(
     rtl_bt/rtl8821c_fw.bin
     rtl_bt/rtl8821c_config.bin

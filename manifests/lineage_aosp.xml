@@ -15,7 +15,7 @@
   <project path="external/ffmpeg_codec2" remote="github" name="LineageOS/android_external_ffmpeg_codec2"
            revision="00f6f65c7ef381470efbcfca8c0316bdcdfcffe7" upstream="lineage-24.0" clone-depth="1" />
 
-  <!-- The Lenovo Tab P11 LTE (device/lenovo/J606L): LineageOS's 4.19.325 kernel for the
+  <!-- The Lenovo Tab P11 LTE (device/arm64_tablet/J606L): LineageOS's 4.19.325 kernel for the
        Fxtec Pro1-X (same SoC, SM6115) with Lenovo's drivers, by the author of the J606F
        (Wi-Fi model) tree. It has no Android.bp, so it is inert for the other products. -->
   <project path="kernel/lenovo/sm6115" remote="github" name="pablocpas/android_kernel_lenovo_sm6115"

@@ -11,7 +11,7 @@ disk has ntfs filesystem. can you make it read-write?"
 1. Android's own directories. An app cannot read most of "/" (other users' files, and
    SELinux labels that no app may touch), so the device runs a root service that shows "/"
    once more as a FUSE mount with the label of shared storage, served for this provider
-   only (device/xiaomi/tm1709/rootfiles in the project; its source says what is shown and
+   only (device/x86_64_pc/tm1709/rootfiles in the project; its source says what is shown and
    what is left out). The provider adds one storage for the path that the property
    debug.externalstorage.system_view names, with the id "android-system" and the title
    "Android system". A product without the property has no such storage. Everything else

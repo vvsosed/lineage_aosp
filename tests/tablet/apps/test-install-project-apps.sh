@@ -22,7 +22,7 @@ mkapk "$w/work/apps/microg/com.google.android.gms-100.apk"
 mkapk "$w/work/apps/microg/com.android.vending-100.apk"
 mkapk "$w/work/apps/googlemaps/com.google.android.apps.maps_1.apk"
 run() { ( export AOSP_SRC="$w/src" AOSP_WORK="$w/work"; source "$project/scripts/env.sh"; install_project_apps ) 2>&1; }
-lib="$w/src/device/local/apps/google/microg-lib"
+lib="$w/src/device/shared/apps/google/microg-lib"
 
 out="$(run)"; echo "$out" | sed 's/^/  run 1: /'
 [[ -f "$lib/x86_64/a.so" ]] || fail "run 1: no x86_64/a.so"

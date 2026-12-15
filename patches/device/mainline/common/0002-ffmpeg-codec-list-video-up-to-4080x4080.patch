@@ -16,7 +16,7 @@ would go to Android's software decoder.
 Why a patch and not a file of the device: a second module that installs the same path stops
 the build (the build writes an install rule for every module of the tree), and the codec
 list is read from that one path. No other device of this project selects the option; the
-notebook does (device/xiaomi/tm1709/device.mk, TARGET_MEDIA_C2_HAL).
+notebook does (device/x86_64_pc/tm1709/device.mk, TARGET_MEDIA_C2_HAL).
 
 The audio entries stay: the notebook switches the service's audio decoders off with a
 property (persist.vendor.ffmpeg_codec2.rank.audio), and a component that the service does

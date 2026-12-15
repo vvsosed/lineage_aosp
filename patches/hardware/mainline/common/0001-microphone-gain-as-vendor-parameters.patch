@@ -3,7 +3,7 @@ Subject: [PATCH] audio: microphone gain as vendor parameters
 The notebook's Recorder offers a microphone boost and a recording level in its settings. An
 app sends them with AudioManager.setParameters ("mainline_mic_level=24.75"); audioserver
 hands keys it does not know to android.media.audio.IHalAdapterVendorExtension (this
-project's device/xiaomi/tm1709/audio/parameter_parser), which turns them into vendor
+project's device/x86_64_pc/tm1709/audio/parameter_parser), which turns them into vendor
 parameters of this module:
 
   mainline.mic_boost, mainline.mic_level                         get and set, dB

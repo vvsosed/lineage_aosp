@@ -10,7 +10,7 @@ rotation 0 while the tablet is held in landscape. With ro.audio.monitorRotation 
 vendor.prop) AudioService sends the display's rotation to the audio HAL ("rotation=0"), and
 the HAL and its speaker amplifier library read it in the panel's frame: Qualcomm's HAL takes 0
 as portrait for stereo recording (CAMERA_ROTATION_PORTRAIT), and the tablet's amplifier library
-(device/lenovo/J606L/amplifier) selects the mixer path speaker_spin_0, which sets the four
+(device/arm64_tablet/J606L/amplifier) selects the mixer path speaker_spin_0, which sets the four
 Awinic amplifiers' aw882xx_spin_switch to spin_0 (read on the tablet on 2026-12-01). The tablet
 build held the same way is at ROTATION_90: speaker_spin_90, spin_270, and landscape recording.
 

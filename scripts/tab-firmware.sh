@@ -9,7 +9,7 @@
 #            (product) and super_5 (vendor); NON-HLOS.bin, dspso.bin and BTFM.bin are the
 #            stock modem, DSP and Bluetooth images, for the tablet's slot b at M4.
 #   dump/    system.img, system_ext.img, product.img and vendor.img as hard links to those
-#            chunks: the input of device/lenovo/J606L/extract-files.py, which unpacks them
+#            chunks: the input of device/arm64_tablet/J606L/extract-files.py, which unpacks them
 #            there with debugfs and then removes the links (the images stay).
 #
 # Only S320435 is accepted, because the build's list of Lenovo files was checked against it.

@@ -8,7 +8,7 @@ apps send and that a car has no app for; they only say that no app can do it. Th
 priority -1, so that a real app wins. The music player of these images (packages/apps/Music,
 com.android.music) takes a content URI of an audio file in its preview (AudioPreview) at
 priority -1 too, and with two answers of the same priority Android shows a chooser. Seen on
-2026-11-18 with LineageOS's Recorder (device/xiaomi/tm1709/device.mk): its Play button sends
+2026-11-18 with LineageOS's Recorder (device/x86_64_pc/tm1709/device.mk): its Play button sends
 VIEW of the recording's content URI with the type "audio/*" (ListActivity, TYPE_AUDIO), and
 "Open with" offered Android Open Source Music Player and Activity Stub twice. The two stubs
 were MediaStub (audio/*) and GalleryStub, whose playlist filters (audio/mpegurl and

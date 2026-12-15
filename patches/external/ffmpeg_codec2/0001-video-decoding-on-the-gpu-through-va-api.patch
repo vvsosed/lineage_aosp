@@ -51,7 +51,7 @@ The service already asks FFmpeg for a hardware device for each decoder
    probe runs while Android builds its list of codecs, and a store that dies during that
    leaves Android with no codecs at all, its own software decoders included. That happened
    at the first install on the notebook: SELinux refused this domain the map of an i915
-   buffer (fixed by this project's device/xiaomi/tm1709/sepolicy/vendor/mediacodec.te),
+   buffer (fixed by this project's device/x86_64_pc/tm1709/sepolicy/vendor/mediacodec.te),
    i965 wrote through the null pointer while it started, the service died at every probe,
    and "dumpsys media.player" listed 0 codecs. Now a driver that crashes or hangs while it
    starts means "no video components", and Android keeps its own decoders. Tried under

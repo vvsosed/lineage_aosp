@@ -153,9 +153,9 @@ Real verification still means running the step and reading its log: `scripts/che
 
 `build-aosp.sh` (and `build-kernel.sh`) change the tree in three ways, all from `env.sh`. Edit the files here, never in the tree.
 
-- **Device folders**: `install_project_device` copies `device/*/…` of this repository into the tree with `rsync --delete`. The folders in `OWN_DEVICE_ONLY` (the tablet's two) are there only while their own device or its `_car` variant is built; all others always.
-- **Apps**: `install_project_apps` copies `device/local/apps/google/` with microG's and Google Maps' APK files from `~/aosp/apps` and unpacks microG's native libraries; with a file missing it removes the tree copy.
-- **Patches**: `apply_project_patches` applies `patches/<repository path>/*.patch` with `git apply`. A patch that is already in is recognised by its copy in `$AOSP_SRC/.project-patches`, or without one by `git apply --reverse --check`; one that no longer applies stops the build. A patch file may be edited or removed here: the build first takes out the version that went in. After a change of a patch's explanation only, copy the file over its record in `.project-patches`, or the next build re-applies it and recompiles that code. A patched file shows as modified in `git -C $AOSP_SRC/<repository> status`; that is expected.
+- **Device folders**: `install_project_device` copies every folder `device/*/*` of this repository (except `device/shared/apps`, the next item's) into the tree with `rsync --delete`. The folders in `OWN_DEVICE_ONLY` (the tablet's two) are there only while their own device or its `_car` variant is built; all others always.
+- **Apps**: `install_project_apps` copies `device/shared/apps/google/` with microG's and Google Maps' APK files from `~/aosp/apps` and unpacks microG's native libraries; with a file missing it removes the tree copy.
+- **Patches**: `apply_project_patches` applies `patches/<repository path>/*.patch` with `git apply`. A patch that is already in is recognised by its copy in `$AOSP_SRC/.project-patches`, or without one by `git apply --reverse --check`; one that no longer applies stops the build. A patch file may be edited or removed here: the build first takes out the version that went in. After a change of a patch's explanation only, copy the file over its record in `.project-patches`, or the next build re-applies it and recompiles that code, and stops if a later patch of that repository touches the same lines (`docs/notes/patches.md`). A patched file shows as modified in `git -C $AOSP_SRC/<repository> status`; that is expected.
   - A patch that adds a file: `git diff` leaves an untracked file out; `git diff --no-index -- /dev/null PATH`, run in the repository, prints it in the form `git apply` takes (and exits with 1, which stops a `&&` chain).
 
 `sync.sh` calls `revert_project_patches` and `kernel_source_show` first, so `repo sync` finds the tree clean. **Projects that this repository adds to the tree** are in `manifests/lineage_aosp.xml`, each pinned to a commit; `sync.sh` copies it to `$AOSP_SRC/.repo/local_manifests/` before every sync.
@@ -179,7 +179,7 @@ This applies to the `aosp_*` products (VM and notebook). The tablet's LineageOS 
 - `vendor/lineage/build/envsetup.sh` exports `LINEAGE_BUILD` only when the product name starts with `lineage_`. Device makefiles branch on it.
 - Inline kernel building is enabled only when `LINEAGE_BUILD` is set (`device/mainline/common/optional/options.mk`, and `BoardConfigKernel.mk` is included only for LineageOS builds).
 - `device/virt/virtio-common/device-common.mk` picks "source built kernel" whenever `kernel/virt/virtio/Makefile` exists, and otherwise a prebuilt from `device/virt/kernel-virtio/<version>/<arch>/`. The other device makefiles test the same file.
-- `vendor/lineage/build/tasks/kernel.mk` is read for every product and tests for the *directory* `kernel/virt/virtio` instead. It is switched off for this project's AOSP products with `TARGET_NO_KERNEL_OVERRIDE := true` (in `device/local/products/aosp_in_lineage_tree.mk`).
+- `vendor/lineage/build/tasks/kernel.mk` is read for every product and tests for the *directory* `kernel/virt/virtio` instead. It is switched off for this project's AOSP products with `TARGET_NO_KERNEL_OVERRIDE := true` (in `device/shared/products/aosp_in_lineage_tree.mk`).
 - `vendor/lineage/build/tasks/build-manifest_xml.mk` runs `repo manifest -r` during every build. It fails if the directory of any repository in the manifest is missing, so the kernel source cannot simply be moved away.
 
 So `aosp_*` products need a prebuilt kernel and need the kernel source's `Makefile` to be absent while the directory stays:
@@ -191,9 +191,10 @@ So `aosp_*` products need a prebuilt kernel and need the kernel source's `Makefi
 
 ### How the devices are layered
 
-- **Notebook** (`device/xiaomi/tm1709/`): a thin layer over `device/virt/virtio_x86_64` (its `device.mk` and `BoardConfig.mk` include the virtio ones). `androidboot.hardware` stays `virtio`; only the fstab is replaced.
-- **Car variants** (`device/local/virtio_x86_64_car/`, `device/xiaomi/tm1709_car/`, `device/lenovo/J606L_car/`): a product makefile and a `BoardConfig.mk` that includes the base device's. Separate devices so that the output goes to its own `out/target/product/<device>/`.
-- **Tablet** (`device/lenovo/J606L/`): a full LineageOS device folder with Lenovo's vendor files (`vendor/lenovo/J606L`, extracted from the firmware) and its own kernel (`kernel/lenovo/sm6115`, in the manifest).
+- **This project's folders are named by machine, not by maker** (since 2026-12-15; until then `device/local`, `device/xiaomi` and `device/lenovo`, the names that commits and the plans in `docs/superpowers/` of before that day use): `device/vm` (the VM's car device and its PC product, `products/aosp_vm_x86_64.mk`), `device/x86_64_pc` (the notebook), `device/arm64_tablet` (the tablet; its Lenovo files keep the maker's name, `vendor/lenovo/J606L`, which `extract-files.py` and `OWN_DEVICE_VENDOR` in `env.sh` name), and `device/shared` (what several machines' products use: `products/` with `aosp_car.mk`, `aosp_in_lineage_tree.mk`, `BoardConfigLocalApps.mk` and the overlays in `rro/`; `apps/google`, microG and Google Maps). The "Local" in `BoardConfigLocalApps.mk`, `CarServiceOverlayLocal`, `CarLauncherMapOverlayLocal`, `local-google-apps.xml` and the package `com.android.car.carlauncher.rro.localmap` is from `device/local` and stays: module and package names are installed paths and identities on the devices.
+- **Notebook** (`device/x86_64_pc/tm1709/`): a thin layer over `device/virt/virtio_x86_64` (its `device.mk` and `BoardConfig.mk` include the virtio ones). `androidboot.hardware` stays `virtio`; only the fstab is replaced.
+- **Car variants** (`device/vm/virtio_x86_64_car/`, `device/x86_64_pc/tm1709_car/`, `device/arm64_tablet/J606L_car/`): a product makefile and a `BoardConfig.mk` that includes the base device's. Separate devices so that the output goes to its own `out/target/product/<device>/`.
+- **Tablet** (`device/arm64_tablet/J606L/`): a full LineageOS device folder with Lenovo's vendor files (`vendor/lenovo/J606L`, extracted from the firmware) and its own kernel (`kernel/lenovo/sm6115`, in the manifest).
 - **Product makefiles are read parent first, and inherited files in alphabetical order of their paths.** A variable that inherited files test must be set before the inherit line (`PRODUCT_IS_AUTOMOTIVE := true` as the first line; `TARGET_HEALTH_HAL`, `SYSTEM_OPTIMIZE_JAVA`, `DEVICE_PACKAGE_OVERLAYS`), and whatever those files assign with `:=` cannot be overridden afterwards. Of two `PRODUCT_COPY_FILES` entries for one path the first wins.
 - **The build writes an install rule for every module of the tree, in the product or not**: two modules must never install the same path (Kati stops after four minutes).
 
@@ -248,7 +249,7 @@ Configuration errors appear in the first 10-15 minutes, before the long compile.
 
 | Symptom | Response |
 |---|---|
-| `NO KERNEL` or `overriding commands for target .../kernel` from `vendor/lineage/build/tasks/kernel.mk` | The product does not inherit `device/local/products/aosp_in_lineage_tree.mk` (which sets `TARGET_NO_KERNEL_OVERRIDE := true`) |
+| `NO KERNEL` or `overriding commands for target .../kernel` from `vendor/lineage/build/tasks/kernel.mk` | The product does not inherit `device/shared/products/aosp_in_lineage_tree.mk` (which sets `TARGET_NO_KERNEL_OVERRIDE := true`) |
 | `overriding commands for target ...` for a file of the image | Two modules or two copy rules install the same path |
 | Out of memory, or the machine becomes unresponsive | `docker stop -t 90 aosp-build`, then re-run with `BUILD_JOBS=8` (or 6); a stopped build resumes where it was |
 | Mesa rejects meson (needs 1.4 or newer; the image has 1.3.2) | Install a newer meson in the image with pip |

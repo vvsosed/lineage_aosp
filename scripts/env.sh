@@ -17,20 +17,23 @@ export AOSP_WORK="${AOSP_WORK:-$HOME/aosp}"
 # configuration when OUT_DIR is an absolute path, so OUT_DIR must stay unset.
 export AOSP_OUT="${AOSP_OUT:-$AOSP_WORK/out}"
 # The Lenovo Tab P11 LTE's unpacked stock firmware (scripts/tab-firmware.sh) and the dump that
-# device/lenovo/J606L/extract-files.py reads. Under $AOSP_WORK, so the container sees it at
+# device/arm64_tablet/J606L/extract-files.py reads. Under $AOSP_WORK, so the container sees it at
 # the same path; container.sh passes it on.
 export AOSP_TAB="${AOSP_TAB:-$AOSP_WORK/tab}"
 
 # --- Build ------------------------------------------------------------------
 export AOSP_IMAGE="${AOSP_IMAGE:-aosp-build:ubuntu24.04}"
 # Devices:  virtio_x86_64      the QEMU VM                      (comes with the source tree)
-#           virtio_x86_64_car  the QEMU VM, Android Automotive  (device/local/, this project)
-#           tm1709             the notebook                     (device/xiaomi/, this project)
-#           tm1709_car         the notebook, Android Automotive (device/xiaomi/, this project)
-#           J606L              the Lenovo Tab P11 LTE           (device/lenovo/, this project;
+#           virtio_x86_64_car  the QEMU VM, Android Automotive  (device/vm/, this project)
+#           tm1709             the notebook                     (device/x86_64_pc/, this project)
+#           tm1709_car         the notebook, Android Automotive (device/x86_64_pc/, this project)
+#           J606L              the Lenovo Tab P11 LTE           (device/arm64_tablet/, this project;
 #                              LineageOS product only, kernel built inline)
-#           J606L_car          the Lenovo Tab P11 LTE, Android Automotive (device/lenovo/,
+#           J606L_car          the Lenovo Tab P11 LTE, Android Automotive (device/arm64_tablet/,
 #                              this project; LineageOS product, kernel built inline)
+# The folders of this project are named by machine, not by maker (until 2026-12-15 they were
+# device/local, device/xiaomi and device/lenovo); device/shared holds what several machines'
+# products use.
 export AOSP_DEVICE="${AOSP_DEVICE:-virtio_x86_64}"
 export AOSP_VARIANT="${AOSP_VARIANT:-userdebug}"
 
@@ -46,7 +49,7 @@ if [[ -z "${VM_DIR:-}" ]]; then
 fi
 export VM_DIR
 # The AOSP product that build-aosp.sh builds. For the VM it is this project's own product
-# (device/local/products/aosp_vm_x86_64.mk): LineageOS's aosp_virtio_x86_64 plus the settings
+# (device/vm/products/aosp_vm_x86_64.mk): LineageOS's aosp_virtio_x86_64 plus the settings
 # an AOSP product needs to build in the LineageOS tree.
 if [[ -z "${AOSP_PRODUCT:-}" ]]; then
     if [[ "$AOSP_DEVICE" == virtio_x86_64 ]]; then
@@ -102,10 +105,14 @@ kernel_source_hide() {
 }
 
 # Configuration kept in this project is copied into the source tree before a build, so the
-# project stays the place where it is edited: this project's products (device/local/products)
-# and every device configuration it has (device/<vendor>/<device>). All of them are
-# installed each time, because they build on each other: tm1709_car includes tm1709.
-# Devices that come with the source tree (virtio_x86_64) are not touched.
+# project stays the place where it is edited: every folder device/<machine>/<name> of it, that
+# is every device configuration (device/vm/virtio_x86_64_car, device/x86_64_pc/tm1709, ...),
+# the VM's product (device/vm/products) and the parts that several machines' products use
+# (device/shared/products). All of them are installed each time, because they build on each
+# other: tm1709_car includes tm1709, the VM's and the notebook's car products inherit
+# device/shared/products/aosp_car.mk, and every car product takes its overlays and apps.
+# device/shared/apps is not among them: install_project_apps (below) copies it, and only with
+# the APK files. Devices that come with the source tree (virtio_x86_64) are not touched.
 #
 # Except the folders in OWN_DEVICE_ONLY: they are in the tree only while their own device is
 # built, and taken out of it for every other one. Soong reads every Android.bp of the tree
@@ -113,21 +120,28 @@ kernel_source_hide() {
 # does not use; the tablet's amplifier links "audio.primary.bengal", a name the QTI audio HAL
 # takes from the board platform, so the notebook's analysis stopped at "depends on undefined
 # module" (2026-11-29). The folder's own copy here is the only one that matters. Its
-# vendor folder (vendor/<vendor>/<device>, Lenovo's files from tab-extract.sh) stays, but
+# vendor folder (OWN_DEVICE_VENDOR, Lenovo's files from tab-extract.sh) stays, but
 # gets a ".find-ignore" for every other device, which makes the build's finder skip it:
 # its Android.bp imports the device folder's namespace, which is then gone.
 # A folder's own device is its name, and its car variant (<name>_car) as well: the tablet's car
-# product (device/lenovo/J606L_car) is built on the tablet's folder and its vendor files.
-OWN_DEVICE_ONLY=(device/lenovo/J606L device/lenovo/J606L_car)
+# product (device/arm64_tablet/J606L_car) is built on the tablet's folder and its vendor files.
+OWN_DEVICE_ONLY=(device/arm64_tablet/J606L device/arm64_tablet/J606L_car)
+# The vendor folder of such a folder, where it has one. LineageOS's extract tools name it by
+# maker (vendor/<maker>/<device>), and this project's folders are named by machine.
+declare -gA OWN_DEVICE_VENDOR=([device/arm64_tablet/J606L]=vendor/lenovo/J606L)
 install_project_device() {
     local project d rel o own_only vendor
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     for d in "$project"/device/*/*; do
-        [[ -f "$d/AndroidProducts.mk" ]] || continue
+        [[ -d "$d" ]] || continue
         rel="${d#"$project"/}"
+        [[ "$rel" != device/shared/apps ]] || continue   # install_project_apps' folder
         own_only=""
         for o in "${OWN_DEVICE_ONLY[@]}"; do [[ "$rel" == "$o" ]] && own_only=1; done
-        vendor="${AOSP_SRC:?}/vendor/${rel#device/}"
+        vendor=""
+        if [[ -n "${OWN_DEVICE_VENDOR[$rel]:-}" ]]; then
+            vendor="${AOSP_SRC:?}/${OWN_DEVICE_VENDOR[$rel]}"
+        fi
         if [[ -n "$own_only" && "${rel##*/}" != "$AOSP_DEVICE" && "${rel##*/}_car" != "$AOSP_DEVICE" ]]; then
             if [[ -e "${AOSP_SRC:?}/$rel" ]]; then
                 local for_devices="AOSP_DEVICE=${rel##*/}"
@@ -135,14 +149,14 @@ install_project_device() {
                 echo "=== taking $rel out of the source tree (it is built only for $for_devices) ==="
                 rm -rf "${AOSP_SRC:?}/$rel"
             fi
-            if [[ -d "$vendor" && ! -e "$vendor/.find-ignore" ]]; then
-                echo "=== hiding vendor/${rel#device/} from the build (.find-ignore) ==="
+            if [[ -n "$vendor" && -d "$vendor" && ! -e "$vendor/.find-ignore" ]]; then
+                echo "=== hiding ${OWN_DEVICE_VENDOR[$rel]} from the build (.find-ignore) ==="
                 : > "$vendor/.find-ignore"
             fi
             continue
         fi
-        if [[ -n "$own_only" && -e "$vendor/.find-ignore" ]]; then
-            echo "=== vendor/${rel#device/} visible to the build again ==="
+        if [[ -n "$vendor" && -e "$vendor/.find-ignore" ]]; then
+            echo "=== ${OWN_DEVICE_VENDOR[$rel]} visible to the build again ==="
             rm -f "$vendor/.find-ignore"
         fi
         echo "=== installing $rel from the project into the source tree ==="
@@ -153,7 +167,7 @@ install_project_device() {
 
 # Apps that go into the Android Automotive images but belong neither to this project nor to
 # the source tree: microG and Google Maps. Their module definitions are in this project
-# (device/local/apps/google), the APK files are whatever the user downloaded to
+# (device/shared/apps/google), the APK files are whatever the user downloaded to
 # $AOSP_WORK/apps (a directory that the container sees, because it mounts $AOSP_WORK):
 #
 #   apps/microg/com.google.android.gms-<number>.apk        microG Services
@@ -167,8 +181,8 @@ install_project_device() {
 install_project_apps() {
     local project src dst apps gms vending maps
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-    src="$project/device/local/apps/google"
-    dst="$AOSP_SRC/device/local/apps/google"
+    src="$project/device/shared/apps/google"
+    dst="$AOSP_SRC/device/shared/apps/google"
     apps="$AOSP_WORK/apps"
 
     # microG publishes a second build of each file for Huawei devices ("-hw"); not that one.

@@ -19,7 +19,7 @@ with. An update over adb (scripts/notebook-update.py) writes the new build into 
 slot: super and one of each pair of boot partitions then differ from every disk image.
 
 The notebook image keeps the kernel log and logcat of its last three boots on the "bootlog"
-partition, which card-write.sh adds (device/xiaomi/tm1709/configs/bootlog; images built
+partition, which card-write.sh adds (device/x86_64_pc/tm1709/configs/bootlog; images built
 before the evening of 2026-11-16 kept them in /bootlog on the cache partition). They are extracted to
 OUTDIR/bootlog, from a second copy of the partition whose journal has been replayed: the
 newest boot is only in the journal when Android did not shut down cleanly.

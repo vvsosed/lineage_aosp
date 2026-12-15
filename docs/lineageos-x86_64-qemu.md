@@ -70,7 +70,7 @@ export LINEAGE_BUILD=
 m -j8 diskimage-vda
 ```
 
-Before that, the script copies `device/local/products/` from this project into the tree. `OUT_DIR` must be unset.
+Before that, the script puts this project's parts into the tree (`scripts/env.sh`): every device folder `device/*/*` (the tablet's only for the tablet's own builds), microG and Google Maps into `device/shared/apps/google` when their APK files are in `~/aosp/apps`, and the patches under `patches/`. `OUT_DIR` must be unset.
 
 Output: `out/target/product/virtio_x86_64/disk-vda.img`, 13 GiB (EFI, a 12 GiB `super` with both slots, boot, vendor_boot, persist and so on). 171,409 build steps.
 
@@ -125,7 +125,7 @@ adb shell reboot -p                       # shuts down; QEMU exits with status 0
 
 ## What an AOSP product needs in the LineageOS tree
 
-The tree contains an `aosp_virtio_x86_64` product, but only `lineage_*` products are kept working. It failed in five places. The fixes are in `device/local/products/aosp_in_lineage_tree.mk`, which the wrapper product `aosp_vm_x86_64` inherits before the upstream product, and in how `scripts/env.sh` hides the kernel source.
+The tree contains an `aosp_virtio_x86_64` product, but only `lineage_*` products are kept working. It failed in five places. The fixes are in `device/shared/products/aosp_in_lineage_tree.mk`, which the wrapper product `aosp_vm_x86_64` inherits before the upstream product, and in how `scripts/env.sh` hides the kernel source.
 
 | # | Where and when | Message | Cause | Fix |
 |---|---|---|---|---|

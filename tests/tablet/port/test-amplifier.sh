@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Final review fix pass (2026-11-30): device/lenovo/J606L/amplifier/audio_amplifier.c, compiled on
+# Final review fix pass (2026-11-30): device/arm64_tablet/J606L/amplifier/audio_amplifier.c, compiled on
 # the PC against stand-ins (amp-test/stub) and driven as the audio HAL drives it. The speaker
 # feedback must keep running after a successful start, a failed start must leave nothing behind,
 # the device must have a close function (adev_close calls it), and the speakers' arrangement
 # must be sent again whenever the speakers start (2026-12-01).
-src="${1:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/device/lenovo/J606L/amplifier/audio_amplifier.c}"
+src="${1:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/device/arm64_tablet/J606L/amplifier/audio_amplifier.c}"
 here="$(cd "$(dirname "$0")" && pwd)"
 w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
 cases="$(grep -o -E 'case SND_DEVICE_OUT_[A-Z_]+' "$src" | awk '{print $2}' | sort -u | tr '\n' ',')"

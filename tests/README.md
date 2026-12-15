@@ -107,9 +107,9 @@ notebook's address or `localhost`.
 |---|---|---|
 | `port/test-tab-flash.sh`, `car/test-tab-flash-nobuildprop.sh` | repo | `tab-flash.sh` against stand-in `adb` and `fastboot`: refusals, the commands in order, the product named |
 | `port/test-tab-check.sh` | repo | `tab-check.sh` against canned answers of a healthy and a broken tablet |
-| `port/test-install-device.sh` | repo | `install_project_device`: the tablet's folder in the tree only for its own builds |
+| `port/test-install-device.sh` | repo | `install_project_device`: the tablet's folder in the tree only for its own builds, its vendor folder `vendor/lenovo/J606L` hidden for the others; `device/shared/products` always, `device/shared/apps` never (`install_project_apps`' folder) |
 | `port/test-sync-projects.sh` | repo | `sync-projects.sh` resets never-finished projects before every attempt |
-| `port/test-device-folder.sh` | repo | Structure of `device/lenovo/J606L` that needs no build |
+| `port/test-device-folder.sh` | repo | Structure of `device/arm64_tablet/J606L` that needs no build |
 | `port/test-amplifier.sh` | repo, `gcc` (the kernel source for one check) | The amplifier library compiled against stand-ins (`amp-test/`): speaker feedback, the speakers' arrangement sent at every start |
 | `apps/test-tab-apps.sh`, `apps/test-microg-mk.sh` | repo, `make` | `tab-apps.sh` against stand-ins; `microg.mk` in a stand-in tree |
 | `car/axes/axes-test.sh` | tree, `g++` | The sensor service's axis turn (`SensorAxesTurn.h` of patch `frameworks/native/0001`), 27 checks |
@@ -117,7 +117,7 @@ notebook's address or `localhost`.
 | `port/test-tab-firmware.sh` | Lenovo's firmware zip (`TAB_FIRMWARE_ZIP`) | Refusals of `tab-firmware.sh` |
 | `port/test-permissive-switch.sh` | container | The tablet's build switches reach the container |
 | `apps/test-install-project-apps.sh` | container (`unzip`): `scripts/container.sh bash $PWD/tests/tablet/apps/test-install-project-apps.sh` | `install_project_apps` unpacks microG's libraries for both architectures |
-| `car/test-car-config.sh` | container (Kati, one minute) | The car product's configuration; the tablet's own against `J606L-config-baseline.txt`. Puts the car's device folders into the tree, as a build does |
+| `car/test-car-config.sh` | container (Kati, one minute) | The car product's configuration; the tablet's own against `J606L-config-baseline.txt` (the date in `ro.lineage.version` masked). Puts the device folders and microG and Google Maps into the tree, as a build does |
 | `port/test-build-outputs.sh`, `test-display-patch.sh`, `test-resource-default.sh`, `test-qos-to-driver.sh`, `test-no-sdm-extension.sh`, `test-enforcing-policy.sh`, `test-iwlan-overlay.sh`, `test-audio-client-wait.sh`, `test-vendor-needed.py` | out (`J606L`) | The tablet's build output: images, the display patches, the policy, the overlays, every vendor library present. Read only |
 | `apps/test-microg-image.sh`, `apps/test-tab-apps-real-signers.sh` | out | microG in `/product`; `tab-apps.sh` with the real `apksigner` against a forged APK |
 | `ffmpeg/test-ffmpeg-image.sh` | out (`J606L`) | The FFmpeg codec service in the image |

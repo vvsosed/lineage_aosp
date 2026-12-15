@@ -12,7 +12,7 @@ zoom keys and plus and minus do nothing either. What the app understands is touc
 with two fingers.
 
 So for the apps named in the system property debug.wheel_zoom.packages (package names with
-commas between them; the car products set it to Google Maps, device/local/products/
+commas between them; the car products set it to Google Maps, device/shared/products/
 aosp_car.mk) the view root turns the steps of the wheel into a pinch at the pointer. It
 happens inside the app's own process, in ViewRootImpl, the one place that every input
 event of a window passes: the system, the other apps and the input dispatcher see nothing

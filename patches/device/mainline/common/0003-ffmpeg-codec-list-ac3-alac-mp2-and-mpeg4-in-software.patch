@@ -7,7 +7,7 @@ AC-3 (Dolby Digital) 5.1, the sound of most DVD rips and of many Xvid and DivX f
 Android has no AC-3 decoder: its own are AAC, AMR, FLAC, G.711, MP3, Opus, raw PCM and
 Vorbis. FFmpeg's Codec2 service has one, but the notebook kept all of the service's sound
 decoders out with a property (persist.vendor.ffmpeg_codec2.rank.audio=0xFFFFFFFF, until
-then in device/xiaomi/tm1709/device.mk), because at the service's rank its AAC, MP3, FLAC
+then in device/x86_64_pc/tm1709/device.mk), because at the service's rank its AAC, MP3, FLAC
 and Vorbis decoders would have come before Android's own for every sound.
 
 Android lists a component of the service only when this file names it, so the choice is

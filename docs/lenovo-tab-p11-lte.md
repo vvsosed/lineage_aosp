@@ -2,7 +2,7 @@
 
 `lineage_J606L`: LineageOS 24.0 (Android 17), userdebug, for the Lenovo Tab P11 LTE, with
 the vendor files of Lenovo's last firmware, S320435 (Android 11, March 2025). The device
-folder is `device/lenovo/J606L/` of this project, built on LineageOS's Fxtec Pro1-X
+folder is `device/arm64_tablet/J606L/` of this project, built on LineageOS's Fxtec Pro1-X
 (`device/fxtec/pro1x`, lineage-24.0, the same SM6115 chip) and on the LineageOS 23.2 port
 for the Wi-Fi model, TB-J606F; the kernel is `kernel/lenovo/sm6115` (4.19.325, built with
 the system); the device trees are Lenovo's own, taken from S320435's `boot.img` and
@@ -62,10 +62,10 @@ Google's services; microG stands in for them, as in the notebook's car image. De
 - **microG Services and Companion are part of the image** (`/product/app`), with their arm64
   libraries beside the APK (Android does not unpack a system app's libraries), the default
   permissions (location, notifications, ...) and the battery-saving exemption of
-  `device/local/apps/google`. `install_project_apps` puts them into the tree for every build
+  `device/shared/apps/google`. `install_project_apps` puts them into the tree for every build
   **when all three of microG's two files and the Google Maps file are in `~/aosp/apps`**
   (the notebook's car image needs Maps); with one missing the tablet's build stops with an
-  error (`device/lenovo/J606L/microg.mk`), because an image without microG would leave the
+  error (`device/arm64_tablet/J606L/microg.mk`), because an image without microG would leave the
   installed Maps and YouTube without Google's services. Google's signature is granted although `ro.debuggable` is 0: LineageOS's
   `MicrogUtils` asks the native `isDebuggable()`, which the userdebug build compiles in.
   microG is the network and fused location provider, without an online service (as on the
@@ -177,10 +177,10 @@ the tablet has LineageOS's FFmpeg Codec2 service, as the notebook has (design an
 The user on 2026-12-01: "Now lets develop AAOS firmware variant for the Lenovo tablet", then
 "keep all related to the tablets phone part. I want to save code related to the tablets phone
 firmware and create yet one automotive". So a second product beside the tablet's, not instead
-of it: `device/lenovo/J606L_car/` (product `lineage_J606L_car.mk`, `BoardConfig.mk`, idc files,
+of it: `device/arm64_tablet/J606L_car/` (product `lineage_J606L_car.mk`, `BoardConfig.mk`, idc files,
 default permissions), output `out/target/product/J606L_car/`. The tablet's product and its
 configuration are unchanged (its product variables were dumped before and after: identical);
-`device/lenovo/J606L/device.mk` only leaves `tablet_core_hardware.xml` out of a car product.
+`device/arm64_tablet/J606L/device.mk` only leaves `tablet_core_hardware.xml` out of a car product.
 
 ```bash
 AOSP_DEVICE=J606L_car BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/build-aosp.sh
@@ -354,7 +354,7 @@ Two faults:
   while the speakers play and starts every playback at `spin_0`.** A rotation sent while nothing
   plays (at boot, and the car's display never turns) is lost: the kernel logs `aw_dsp_write_spin:
   write spin failed`. Reading the switch while nothing plays fails as well and reports `spin_0`, so
-  such a reading says nothing. The amplifier library (`device/lenovo/J606L/amplifier`) now sends
+  such a reading says nothing. The amplifier library (`device/arm64_tablet/J606L/amplifier`) now sends
   the arrangement of the last rotation again when the speakers start (`output_stream_start`, the
   first stream on them), and for the tablet product too: there every playback started in the
   portrait arrangement until the tablet was turned while it played. Not yet built or heard on the
@@ -430,7 +430,7 @@ newest with plain flash XMLs (lenovo-tab notes).
   the tablet's own `super` has none, which matters for updates (M4), not for this install.
 - The notebook's build is unchanged by all of it (3,737 of 3,744 files identical, the 7
   `build.prop` files differ only by the build time), once `install_project_device` keeps the
-  tablet's folders out of other devices' builds: `device/lenovo/J606L` is taken out of the
+  tablet's folders out of other devices' builds: `device/arm64_tablet/J606L` is taken out of the
   tree and `vendor/lenovo/J606L` gets a `.find-ignore` (`OWN_DEVICE_ONLY` in `scripts/env.sh`).
   Without that, Soong stopped for the notebook at the amplifier's `audio.primary.bengal`.
 

@@ -4,7 +4,7 @@
 # build container:
 #   scripts/container.sh scripts/tab-extract.sh
 #
-# 1. device/lenovo/J606L of this project is copied into the tree (the build copies it too,
+# 1. device/arm64_tablet/J606L of this project is copied into the tree (the build copies it too,
 #    once it is a product; the extraction needs it before that).
 # 2. Its extract-files.py takes every file that proprietary-files.txt names from
 #    $AOSP_TAB/S320435/dump, applies the fixups and writes the makefiles. It empties
@@ -23,7 +23,7 @@ fw="$AOSP_TAB/S320435"
 (cd "$fw/images" && sha256sum -c --quiet SHA256SUMS) || die "$fw/images does not match its SHA256SUMS"
 [[ -d "$fw/dump" ]] || die "no dump directory in $fw"
 
-dev=device/lenovo/J606L
+dev=device/arm64_tablet/J606L
 echo "=== installing $dev from the project into the source tree ==="
 mkdir -p "$AOSP_SRC/$dev"
 rsync -a --delete "$script_dir/../$dev"/ "$AOSP_SRC/$dev"/

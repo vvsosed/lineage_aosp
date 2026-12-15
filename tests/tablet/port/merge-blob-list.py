@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Make device/lenovo/J606L/proprietary-files.txt: the J606F's list without its kernel module
+# Make device/arm64_tablet/J606L/proprietary-files.txt: the J606F's list without its kernel module
 # section, plus the Pro1-X's radio sections; keep the entries whose file is in the S320435 dump.
 # Usage: merge-blob-list.py J606F_LIST PRO1X_LIST DUMP_DIR OUT_LIST REPORT
 import os

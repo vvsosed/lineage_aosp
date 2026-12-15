@@ -140,12 +140,12 @@ rm -rf "$dx"
 [[ "$acc" == *PUBLIC* && "$acc" != *ABSTRACT* ]] && ok "services.jar: LaunchParamsModifier.flushLog keeps its default body" \
     || bad "services.jar: LaunchParamsModifier.flushLog is '${acc:-not found}' (R8 optimization of services.jar)"
 
-# The tablet's property files (device/lenovo/J606L/*.prop): the build reads them from the
+# The tablet's property files (device/arm64_tablet/J606L/*.prop): the build reads them from the
 # folder of the board configuration (TARGET_DEVICE_DIR), which for the car is J606L_car, so the
 # car's board names them. Every line of each must be in the car's matching build.prop.
 REPO="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 for pair in vendor.prop:vendor/build.prop odm.prop:vendor/odm/etc/build.prop product.prop:product/etc/build.prop system_ext.prop:system_ext/etc/build.prop; do
-    src="$REPO/device/lenovo/J606L/${pair%%:*}" dst="$O/${pair#*:}"
+    src="$REPO/device/arm64_tablet/J606L/${pair%%:*}" dst="$O/${pair#*:}"
     lines="$(grep -E '^[^#[:space:]][^=]*=' "$src" | sed -e 's/[[:space:]]*$//' -e 's/^\([^=?]*\)?=/\1=/')"
     miss="$(grep -v -x -F -f "$dst" <<<"$lines" 2>/dev/null)"
     [[ -f "$dst" && -z "$miss" ]] && ok "${pair%%:*}: all $(grep -c . <<<"$lines") lines in ${pair#*:}" \

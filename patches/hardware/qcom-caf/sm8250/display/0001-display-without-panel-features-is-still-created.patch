@@ -29,7 +29,7 @@ it is set; Lenovo's own composer had none of these features.
 
 Later the same evening Lenovo's libsdmextension.so was left out of the image altogether
 (its strategy fills the core's list of layers with Layers of a smaller size; see
-device/lenovo/J606L/proprietary-files.txt). CreatePanelfeatures() then fails because the
+device/arm64_tablet/J606L/proprietary-files.txt). CreatePanelfeatures() then fails because the
 library is missing, so this change is still needed.
 
 --- a/sdm/libs/core/display_builtin.cpp

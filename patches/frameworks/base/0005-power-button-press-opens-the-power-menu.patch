@@ -31,7 +31,7 @@ with reboot and shutdown buttons?"
    menu reports that it closed.
 
 The items come from config_globalActionsList; the notebook's overlay lists power and
-restart (device/xiaomi/tm1709/overlay).
+restart (device/x86_64_pc/tm1709/overlay).
 
 diff --git a/services/core/java/com/android/server/policy/GlobalActions.java b/services/core/java/com/android/server/policy/GlobalActions.java
 index 76a714c47..5bb530083 100644

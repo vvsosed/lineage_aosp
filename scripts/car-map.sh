@@ -19,7 +19,7 @@
 #
 #   1. installs the app, or updates it, keeping its downloaded maps
 #   2. switches on CarLauncherMapOverlayLocal, the launcher setting that names the app
-#      (device/local/products/rro). If the image was built without it, or with an older
+#      (device/shared/products/rro). If the image was built without it, or with an older
 #      one, the overlay is installed from the build output first.
 #   3. disables AOSP's maps placeholder for the user of the screen: the launcher uses that
 #      setting only when Android knows no maps app
@@ -83,7 +83,7 @@ user="$(on_device am get-current-user)"
 
 # The launcher asks Android for a maps app and uses this script's setting only when the
 # answer is AOSP's placeholder or there is none. On an image with Google Maps built in
-# (device/local/apps/google) the answer is Google Maps: Organic Maps would be installed
+# (device/shared/apps/google) the answer is Google Maps: Organic Maps would be installed
 # and never shown.
 answer="$(on_device cmd package resolve-activity --brief --user "$user" -a android.intent.action.MAIN \
     -c android.intent.category.APP_MAPS -c android.intent.category.DEFAULT 2>/dev/null | tail -n 1 || true)"

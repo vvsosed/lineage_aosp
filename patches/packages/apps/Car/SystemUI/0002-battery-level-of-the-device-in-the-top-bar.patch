@@ -15,7 +15,7 @@ style. It listens to ACTION_BATTERY_CHANGED itself and needs nothing injected.
 
 It is shown only where the property debug.systembar.battery is 1 and Android reports a
 battery as present. The property is set by the device that has a real battery service
-(device/xiaomi/tm1709/device.mk): the VM products run the stand-in service made for
+(device/x86_64_pc/tm1709/device.mk): the VM products run the stand-in service made for
 virtual machines, which always reports 85 %, charging, present, and would get a made-up
 reading in the bar. Read once, when the bar is built.
 

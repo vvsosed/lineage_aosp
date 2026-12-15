@@ -4,8 +4,9 @@
 # product and board config; no Soong analysis, no build). On the host, from the project:
 #   test-car-config.sh            one ok/FAIL line per check; exit code = failures
 # BASELINE: J606L-config-baseline.txt beside this script, the tablet's dump taken before the
-# car product existed (2026-12-01). After a wanted change of the tablet's configuration, copy
-# the new work/tab.txt over it.
+# car product existed (2026-12-01), with the folder names of 2026-12-15 put in by hand
+# (device/lenovo -> device/arm64_tablet, device/local -> device/shared or device/vm). After a
+# wanted change of the tablet's configuration, copy the new work/tab.txt over it.
 set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
@@ -16,14 +17,20 @@ fail=0
 ok()  { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; fail=$((fail + 1)); }
 cd "$project"
-# The device folders of the project into the tree, as build-aosp.sh does first.
+# The device folders and the apps of the project into the tree, as build-aosp.sh does first:
+# without device/shared/apps/google the tablet's microg.mk stops Kati ("microG is not in the
+# tree"), and the tree has it only after a build that found the three APK files in ~/aosp/apps
+# (not at all between the device folders' rename on 2026-12-15 and the first build after it).
 scripts/container.sh bash -c "source $project/scripts/env.sh && AOSP_DEVICE=J606L_car install_project_device >/dev/null \
+    && install_project_apps >/dev/null \
     && bash $here/dumpvars.sh lineage_J606L $W/tab.txt && bash $here/dumpvars.sh lineage_J606L_car $W/car.txt" > "$W/log" 2>&1
 [[ -s "$W/car.txt" ]] || { tail -n 20 "$W/log"; cat "$W"/car.txt.err 2>/dev/null | tail -n 20; echo "FAIL  no configuration of lineage_J606L_car"; exit 1; }
 cp "$W/car.txt" "$L/J606L_car-config.txt"
 
-if diff -q "$here/J606L-config-baseline.txt" "$W/tab.txt" >/dev/null; then ok "lineage_J606L: configuration identical to before"
-else bad "lineage_J606L changed: $(diff "$here/J606L-config-baseline.txt" "$W/tab.txt" | grep '^[<>]' | head -5 | tr '\n' ' ')"; fi
+# ro.lineage.version and ro.lineage.display.version carry the day of the dump (24.0-20261201-...).
+undate() { sed -E 's/^( *ro\.lineage\.(display\.)?version=[0-9.]+-)[0-9]{8}-/\1DATE-/' "$1"; }
+if diff -q <(undate "$here/J606L-config-baseline.txt") <(undate "$W/tab.txt") >/dev/null; then ok "lineage_J606L: configuration identical to before"
+else bad "lineage_J606L changed: $(diff <(undate "$here/J606L-config-baseline.txt") <(undate "$W/tab.txt") | grep '^[<>]' | head -5 | tr '\n' ' ')"; fi
 
 val()  { grep -m1 "^$1=" "$W/car.txt" | cut -d= -f2-; }
 has()  { awk -v k="$1:" -v w="$2" '$0 == k {in_=1; next} /^[^ ]/ {in_=0} in_ && $1 == w {f=1} END {exit !f}' "$W/car.txt"; }
@@ -59,7 +66,7 @@ hasre PRODUCT_COPY_FILES ':.*/permissions/android.software.activities_on_seconda
 hasre PRODUCT_COPY_FILES '^frameworks/native/data/etc/car_core_hardware.xml:vendor/etc/permissions/car_core_hardware.xml$' && ok "car feature list (car_core_hardware.xml)" || bad "car_core_hardware.xml missing"
 hasre PRODUCT_COPY_FILES ':.*/permissions/tablet_core_hardware.xml$' && bad "tablet_core_hardware.xml in the car image" || ok "no tablet_core_hardware.xml"
 for f in NVTCapacitiveTouchScreen NVTCapacitivePen; do
-    hasre PRODUCT_COPY_FILES "^device/lenovo/J606L_car/.*:vendor/usr/idc/$f.idc$" && ok "$f.idc from J606L_car" || bad "$f.idc missing"
+    hasre PRODUCT_COPY_FILES "^device/arm64_tablet/J606L_car/.*:vendor/usr/idc/$f.idc$" && ok "$f.idc from J606L_car" || bad "$f.idc missing"
 done
 has PRODUCT_VENDOR_PROPERTIES ro.surface_flinger.primary_display_orientation=ORIENTATION_90 && ok "display turned to landscape" || bad "no primary_display_orientation=ORIENTATION_90"
 has PRODUCT_PRODUCT_PROPERTIES debug.systembar.battery=1 && ok "battery level in the top bar" || bad "no debug.systembar.battery=1"

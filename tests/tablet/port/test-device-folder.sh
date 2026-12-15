@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Structural checks of device/lenovo/J606L that need no build (Task 4's build is the real one).
+# Structural checks of device/arm64_tablet/J606L that need no build (Task 4's build is the real one).
 set -u
-d="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/device/lenovo/J606L"
+d="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/device/arm64_tablet/J606L"
 fails=0
 fail() { echo "FAIL $*"; fails=$((fails+1)); }
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The four speaker amplifiers in the landscape arrangement at every playback (amplifier library
-# device/lenovo/J606L/amplifier): their DSP starts each playback at spin_0 (portrait; the user
+# device/arm64_tablet/J606L/amplifier): their DSP starts each playback at spin_0 (portrait; the user
 # heard both channels from the middle) and the car's display never turns, so the arrangement has
 # to be sent at every start. Plays silence (no sound) twice, with the speakers' DSP stopped in
 # between, and reads aw882xx_spin_switch during each: want spin_270 (speaker_spin_90, what the

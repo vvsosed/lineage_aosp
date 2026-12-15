@@ -82,7 +82,7 @@ run "tab-check.sh against canned answers"              "$T/port/test-tab-check.s
 run "tab-apps.sh against stand-ins"                    "$T/apps/test-tab-apps.sh"
 run "install_project_device"                           "$T/port/test-install-device.sh"
 run "sync-projects.sh"                                 "$T/port/test-sync-projects.sh"
-run "device/lenovo/J606L structure"                    "$T/port/test-device-folder.sh"
+run "device/arm64_tablet/J606L structure"                    "$T/port/test-device-folder.sh"
 run "microg.mk in a stand-in tree"                     "$T/apps/test-microg-mk.sh"
 if command -v gcc > /dev/null; then run "amplifier library against stand-ins" "$T/port/test-amplifier.sh"
 else skip "amplifier library against stand-ins" "no gcc"; fi

@@ -25,7 +25,7 @@ What cannot be read is left out (a VM has no x86_pkg_temp zone), and a refused r
 logged once with the tag SystemMonitorView. It is shown only where the property
 debug.systembar.monitor is 1 (read once, when the bar is built); the device that sets it
 also gives SystemUI's domain, platform_app, /proc/stat and the thermal zones
-(device/xiaomi/tm1709/sepolicy). The view fills the room between its two neighbours and
+(device/x86_64_pc/tm1709/sepolicy). The view fills the room between its two neighbours and
 cuts its text with an ellipsis when that room is too small, so it never covers an icon.
 
 The include of the icons on the left gets an id (qc_status_icons) for that; its root view
@@ -133,7 +133,7 @@ index 0000000..e19c7be
 + *
 + * <p>SystemUI runs in the SELinux domain platform_app, which may read /proc/meminfo but
 + * neither /proc/stat nor the thermal zones: a device that sets the property also needs
-+ * rules for those (device/xiaomi/tm1709/sepolicy). A refused read is logged once, with
++ * rules for those (device/x86_64_pc/tm1709/sepolicy). A refused read is logged once, with
 + * the tag of this class.
 + *
 + * <p>The files are read on a thread of its own, never on the main thread.
