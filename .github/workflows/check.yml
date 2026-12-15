@@ -1,0 +1,41 @@
+# scripts/check.sh on every pull request: the syntax of every script and the tests that need
+# only this repository. The tests that need the source tree, the build container or the build
+# output (check.sh --tree, --images) and the tests on a device run on the build PC only.
+name: check
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: scripts/check.sh
+        env:
+          TMPDIR: ${{ runner.temp }}/check
+        run: |
+          mkdir -p "$TMPDIR"
+          scripts/check.sh
+
+      # check.sh keeps the log of every check while any failed, and names it in its FAIL line.
+      - name: Logs of the failed checks
+        if: failure()
+        env:
+          LOGS: ${{ runner.temp }}/check
+        run: |
+          for f in "$LOGS"/*/*.log; do
+            [ -f "$f" ] || continue
+            echo "::group::$f"; cat "$f"; echo "::endgroup::"
+          done
