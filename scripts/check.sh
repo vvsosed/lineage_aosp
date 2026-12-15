@@ -86,6 +86,7 @@ run "device/arm64_tablet/J606L structure"                    "$T/port/test-devic
 run "microg.mk in a stand-in tree"                     "$T/apps/test-microg-mk.sh"
 if command -v gcc > /dev/null; then run "amplifier library against stand-ins" "$T/port/test-amplifier.sh"
 else skip "amplifier library against stand-ins" "no gcc"; fi
+run "collect-hw.sh against stand-ins"                  tests/hardware/test-collect-hw.sh
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then

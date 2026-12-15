@@ -102,6 +102,12 @@ notebook's address or `localhost`.
 | `wifi/wifi-mon.sh`, `wifi-deep-off.sh`, `wifi-recover.sh` | on the notebook, as root, detached | The driver's complaints into a file; deep power saving off; Wi-Fi brought back (restarts the notebook if that fails) |
 | `wifi/soak-wait.py`, `wifi-cycle.py` | notebook | Waits for the end of a Wi-Fi soak; bursts of traffic with idle gaps |
 
+## Hardware inventory (`tests/hardware/`)
+
+| File | Needs | What it does |
+|---|---|---|
+| `test-collect-hw.sh` | nothing (run by `scripts/check.sh`) | `docs/hardware/collect-hw.sh` against a stand-in DMI folder, input device list, `sudo` and `dmesg`: the folder it picks (placeholder names, Lenovo's machine types), no overwriting of another machine's inventory, no Bluetooth device names, the kernel-message filter |
+
 ## The tablet (`tests/tablet/`)
 
 | File | Needs | What it does |
