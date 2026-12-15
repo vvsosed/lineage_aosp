@@ -45,7 +45,7 @@ run() {
 
 # --- Syntax ------------------------------------------------------------------
 # Every shell script here is bash, except the ones that run on a device (Android's sh).
-mapfile -t sh_files < <(git ls-files -co --exclude-standard -- 'scripts/*.sh' 'tests/*.sh' 'tests/**/*.sh' 'device/**/*.sh' | sort -u)
+mapfile -t sh_files < <(git ls-files -co --exclude-standard -- 'scripts/*.sh' 'tests/*.sh' 'tests/**/*.sh' 'device/**/*.sh' 'docs/**/*.sh' | sort -u)
 bad_sh=()
 for f in "${sh_files[@]}"; do bash -n "$f" 2>/dev/null || bad_sh+=("$f"); done
 (( ${#bad_sh[@]} )) && bad "shell syntax (${#sh_files[@]} files)" "${bad_sh[*]}" || ok "shell syntax (${#sh_files[@]} files)"
@@ -86,6 +86,7 @@ run "device/arm64_tablet/J606L structure"                    "$T/port/test-devic
 run "microg.mk in a stand-in tree"                     "$T/apps/test-microg-mk.sh"
 if command -v gcc > /dev/null; then run "amplifier library against stand-ins" "$T/port/test-amplifier.sh"
 else skip "amplifier library against stand-ins" "no gcc"; fi
+run "collect-hw.sh against stand-ins"                  tests/hardware/test-collect-hw.sh
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then
