@@ -181,3 +181,28 @@ Known problems of the Automotive builds:
 - **Fixed in images built since 20:42 UTC on 2026-11-16 (`patches/frameworks/base/0003-...`: a task that lives in a task view keeps its window mode when it is started from a full-screen activity; the tap then shows the home screen with the map); in older images tapping the map app's icon in the list of all apps blanks the map card** (white), and it stays white. The launcher keeps the app in a window embedded in the home screen. A start from the list of all apps takes over the full-screen mode of that list (`TaskLaunchParamsModifier: inherit-from-source=fullscreen` in the log), so the app's window becomes a full-screen one; the launcher at once comes in front of it, as it does whenever the map app is started, and its card no longer has a window to show. Opening another app and returning does not bring it back, nor does the app's icon in the bar. Restarting the app and the launcher does, and `scripts/car-map.sh ADDRESS` does that when it finds the window outside the card (or restart Android). The icon in the bar at the bottom is harmless: a start from there keeps the window's mode. This is what blanked the card on the notebook on the evening of 2026-11-15; reproduced and repaired in the VM the same evening (`~/aosp/logs/car-map-card-2026-11-15/vm-card-white-after-app-list-tap.png`, `vm-card-repaired-by-script.png`).
 - **Fixed in images built since the afternoon of 2026-11-16 (the notebook's SSD has such an image); in older images Android unmounts shared storage once, about ten seconds after every start-up, and kills every app that has files open there.** On a car build the system user (user 0) has no screen. LineageOS changed the moment at which Android looks up its storage service from "user 0 is unlocked" (AOSP) to "the first full user is unlocked" (commit `3b74ebcb4ed0` in its `frameworks/base`, so that another user can be unlocked before the system user), and a system user without a screen is not a full user. Its shared storage is still mounted right after it is unlocked; that mount found no service and failed at every boot ("Failed to mount volume VolumeInfo{emulated;0}", "Scheduling reset in 10s" in logcat), and the reset that follows takes the Driver's shared storage (`/storage/emulated/10`) away for a moment. An app started by hand later is not affected. An app in the map card is started at boot: Organic Maps with its maps on shared storage (the app's default) and Google Maps (always) were killed at every boot and the card turned red, the launcher's sign for "the map crashed"; it comes back after opening any app and returning. The fix is this project's first change to the source tree itself, `patches/frameworks/base/0001-storage-ready-for-headless-system-user.patch`: the lookup also happens for the system user when it has the storage service. `build-aosp.sh` applies it and `sync.sh` takes it out again. With it the log has "Mounted volume VolumeInfo{emulated;0}" at the first attempt and no reset (VM image and notebook image in the VM, first boot and restart).
 - Userdebug builds include AOSP's car test apps (KitchenSink and others).
+
+## Text-to-speech
+
+AOSP has no speech engine: an app that wants to speak (a voice assistant, a navigation app) gets an error. Since 2026-12-17 the Automotive builds put Google's engine into the image when they find its files in `~/aosp/apps/googletts/`:
+
+| File | What it is |
+|---|---|
+| `base.apk` | Google's app "Speech Recognition & Synthesis" (`com.google.android.tts`), its version for cars |
+| `split_config.x86_64.apk`, `split_config.hdpi.apk`, `split_config.en.apk` | its libraries, pictures and English texts; Google Play delivers the app in these parts |
+| `SHA256SUMS` | their checksums; the build stops when they do not match, because files of two versions do not work together |
+
+The files are in neither this repository nor the source tree. To fetch them (or a newer version), start the car image in the VM, install Aurora Store (`adb install --user 10`), allow it to install apps (`adb shell appops set --user 10 com.aurora.store REQUEST_INSTALL_PACKAGES allow`), log in there as "Anonymous" and install or update "Speech Recognition & Synthesis" by Google. Then, on the PC:
+
+```bash
+scripts/speech-files.sh localhost     # from the VM into ~/aosp/apps/googletts, with SHA256SUMS
+scripts/speech-files.sh --check       # only looks at the files that are there
+```
+
+The script takes the files only as a complete set: all four, of one version, signed by Google. Otherwise it says what is wrong and leaves the files in place alone; a version that it replaces is kept in `~/aosp/apps/googletts-<version>/`. With a file missing the build says so and makes the image without the engine.
+
+**The same app also recognises speech.** It is the only recogniser in the image, so Android makes it the default one and gives it the microphone permission without a question (it does this for the recogniser of any image). It listens only when an app asks for speech recognition; what it then sends to Google was not measured. Taking the permission away: `adb shell pm revoke --user 10 com.google.android.tts android.permission.RECORD_AUDIO`; text-to-speech does not need it (tried in the VM). Whether a later update of the image gives it back was not tried.
+
+**Use each language once while the device is online:** the engine downloads a voice when its language is first used. After that it speaks without internet.
+
+`tests/notebook/speech/ttscheck.sh ADDRESS OUTDIR [LANGUAGE...]` has a small app speak into files and checks them for sound (nothing is heard). Details: `docs/notes/car-speech.md`.

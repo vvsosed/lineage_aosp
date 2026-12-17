@@ -9,7 +9,7 @@ Operations scripts, device configurations and patches, not an application. From 
 | Machine | `AOSP_DEVICE` | Product | State on 2026-12-01 |
 |---|---|---|---|
 | QEMU VM (UEFI, GRUB, virtio) | `virtio_x86_64`, `virtio_x86_64_car` | `aosp_vm_x86_64`, `aosp_virtio_x86_64_car` | Built and booted in November; their build output was removed on 2026-11-29, so each needs a full build |
-| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 13:35 UTC on 2026-12-17). The PC product has not been built since 2026-11-14 |
+| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 15:28 UTC on 2026-12-17). The PC product has not been built since 2026-11-14 |
 | Tablet, Lenovo Tab P11 LTE | `J606L`, `J606L_car` | `lineage_J606L`, `lineage_J606L_car` | LineageOS products. The tablet runs the car product since 2026-12-01 |
 
 The `aosp_*` products are AOSP products built in the LineageOS tree (stock AOSP apps, LineageOS's framework forks); the `lineage_*` ones are LineageOS products. `*_car` is Android Automotive.
@@ -41,6 +41,7 @@ This file holds what applies to every task. The history (what was built, measure
 | A car product: what it must set, Sound screen, shared storage | `docs/notes/automotive.md` |
 | The map card (white, red), Organic Maps, `car-map.sh` | `docs/notes/car-map.md` |
 | Google Maps and microG as preinstalled apps | `docs/notes/car-google-maps-microg.md` |
+| Text-to-speech on a car build (Google's engine, an app of several files) | `docs/notes/car-speech.md` |
 | Location without GPS | `docs/notes/location-without-gps.md` |
 | The tablet: build, Lenovo's files, flashing, a boot that fails, display, SELinux, telephony, sound, apps, codecs | `docs/notes/tablet.md` |
 | The tablet's car product: what a car variant must carry over, cameras, sensors and speakers turned | `docs/notes/tablet-car.md` |
@@ -107,6 +108,7 @@ adb connect localhost:5555; adb shell reboot -p          # reach the VM; shut it
 scripts/notebook-check.py ADDRESS                        # notebook (VM: localhost): does every system file of the running boot match the build?
 scripts/notebook-update.py ADDRESS [--reboot]            # install the update package over adb (the user's word first)
 scripts/car-map.sh ADDRESS                               # Automotive: Organic Maps into the map card; with Google Maps there, repair a white or red card
+scripts/speech-files.sh ADDRESS                           # Automotive: the text-to-speech engine's files from a VM into ~/aosp/apps/googletts
 scripts/card-write.sh IMAGE FILE --size 119G --force     # a disk file of the SSD's size for the VM (or the SSD itself)
 
 scripts/tab-flash.sh ~/aosp/out/target/product/J606L     # tablet: prints the install; --yes does it (ERASES the tablet: -w)
@@ -144,7 +146,7 @@ Real verification still means running the step and reading its log: `scripts/che
 
 ### Host side and container side
 
-- **Host:** `image-build.sh`, `container.sh`, `check.sh`, the VM scripts (`vm-create.sh`, `vm-run.sh`, `qmp.py`), the notebook's (`card-write.sh`, `card-check.py`, `notebook-check.py`, `notebook-update.py`, `notebook-firmware.sh`, `car-map.sh`) and the tablet's (`tab-firmware.sh`, `tab-flash.sh`, `tab-check.sh`, `tab-apps.sh`).
+- **Host:** `image-build.sh`, `container.sh`, `check.sh`, the VM scripts (`vm-create.sh`, `vm-run.sh`, `qmp.py`), the notebook's (`card-write.sh`, `card-check.py`, `notebook-check.py`, `notebook-update.py`, `notebook-firmware.sh`, `car-map.sh`, `speech-files.sh`) and the tablet's (`tab-firmware.sh`, `tab-flash.sh`, `tab-check.sh`, `tab-apps.sh`).
 - **Container:** `sync.sh`, `sync-projects.sh`, `build-kernel.sh`, `build-aosp.sh`, `tab-extract.sh`. They call `require_container` and refuse to run on the host.
 
 `scripts/env.sh` is the single source of paths and settings; every script sources it, and the Python scripts ask it through `scripts/env_settings.py`. The folders of one PC are in `local.env` (git ignores it; template `local.env.example`), which `env.sh` reads; the environment wins over it. `AOSP_ROOT` has no default: whatever touches the source tree calls `require_source`. No script or test names a folder of one PC (`tests/settings/test-settings.sh` looks for it). In the tool shell: `"$(scripts/env_settings.py AOSP_SRC)"`. `container.sh` mounts the directories at **identical paths** inside the container and passes settings in with explicit `-e` flags. A new environment variable that a container-side script reads must be added to the `args` list in `container.sh`, or it silently never arrives.
@@ -154,7 +156,7 @@ Real verification still means running the step and reading its log: `scripts/che
 `build-aosp.sh` (and `build-kernel.sh`) change the tree in three ways, all from `env.sh`. Edit the files here, never in the tree.
 
 - **Device folders**: `install_project_device` copies every folder `device/*/*` of this repository (except `device/shared/apps`, the next item's) into the tree with `rsync --delete`. The folders in `OWN_DEVICE_ONLY` (the tablet's two) are there only while their own device or its `_car` variant is built; all others always.
-- **Apps**: `install_project_apps` copies `device/shared/apps/google/` with microG's and Google Maps' APK files from `~/aosp/apps` and unpacks microG's native libraries; with a file missing it removes the tree copy.
+- **Apps**: `install_project_apps` copies `device/shared/apps/google/` with microG's and Google Maps' APK files from `~/aosp/apps` and unpacks microG's native libraries; with a file missing it removes the tree copy. `install_project_speech` does the same for Google's text-to-speech engine (`device/shared/apps/googletts/`, four files that must match their `SHA256SUMS`).
 - **Patches**: `apply_project_patches` applies `patches/<repository path>/*.patch` with `git apply`. A patch that is already in is recognised by its copy in `$AOSP_SRC/.project-patches`, or without one by `git apply --reverse --check`; one that no longer applies stops the build. A patch file may be edited or removed here: the build first takes out the version that went in. After a change of a patch's explanation only, copy the file over its record in `.project-patches`, or the next build re-applies it and recompiles that code, and stops if a later patch of that repository touches the same lines (`docs/notes/patches.md`). A patched file shows as modified in `git -C $AOSP_SRC/<repository> status`; that is expected.
   - A patch that adds a file: `git diff` leaves an untracked file out; `git diff --no-index -- /dev/null PATH`, run in the repository, prints it in the form `git apply` takes (and exits with 1, which stops a `&&` chain).
 

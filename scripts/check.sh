@@ -91,6 +91,8 @@ run "collect-hw.sh against stand-ins"                  tests/hardware/test-colle
 run "local.env and the folders of a PC"                tests/settings/test-settings.sh
 run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first-sync.sh
 run "build-kernel.sh compiles a patched kernel source"  tests/settings/test-kernel-patches.sh
+run "text-to-speech engine: its files reach the tree"  tests/notebook/speech/test-install-speech.sh
+run "speech-files.sh takes only a complete set"         tests/notebook/speech/test-speech-files.sh
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then
