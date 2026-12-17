@@ -7,7 +7,7 @@ Scripts, device configurations and patches that build Android 17 from the Lineag
 | Machine | Products | State on 2026-12-01 | Guide |
 |---|---|---|---|
 | QEMU VM (UEFI → GRUB → kernel → Android, virtio hardware) | `aosp_vm_x86_64`; Android Automotive: `aosp_virtio_x86_64_car` | Built and booted in November 2026. Their build output was removed on 2026-11-29: each needs a full build again | This file; `docs/lineageos-x86_64-qemu.md`; `docs/automotive.md` |
-| Notebook, Xiaomi Mi Laptop 15.6 (TM1709) | `aosp_tm1709_car` (Android Automotive); `aosp_tm1709` (PC) | Runs the car product from an SSD in its M.2 slot since 2026-11-17, updated over adb; last build 2026-11-20. The PC product has not been built since 2026-11-14 | `docs/notebook.md`, `docs/automotive.md` |
+| Notebook, Xiaomi Mi Laptop 15.6 (TM1709) | `aosp_tm1709_car` (Android Automotive); `aosp_tm1709` (PC) | Runs the car product from an SSD in its M.2 slot since 2026-11-17, updated over adb; last build 2026-12-17. The PC product has not been built since 2026-11-14 | `docs/notebook.md`, `docs/automotive.md` |
 | Tablet, Lenovo Tab P11 LTE (TB-J606L) | `lineage_J606L`, `lineage_J606L_car` (LineageOS) | Runs the car product since 2026-12-01 | `docs/lenovo-tab-p11-lte.md` |
 
 This file is the guide to the build environment and to the VM, with a short section for each other machine. `scripts/check.sh` checks the scripts and runs every test that needs no device (`tests/README.md`).
