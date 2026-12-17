@@ -5,7 +5,7 @@
 #
 # Run it on the computer itself, under any Linux (a live USB system will do; a recent kernel
 # knows more of the hardware), with a card in the card reader if it has one, so the reader
-# is listed. It asks for the sudo password once (to read the kernel messages).
+# is listed. It asks for the sudo password once, if sudo needs one (to read the kernel messages).
 #
 # Writes into a folder named after the model beside this script, or into ~/hw-<model> if that
 # cannot be written. The model is the firmware's product name, lowercased (TM1709 -> tm1709);
@@ -16,13 +16,15 @@
 #                      display, Secure Boot state, firmware files the kernel loaded
 #   kernel-config.txt  configuration of the running kernel
 #
-# No serial numbers and no host name are collected; network hardware addresses are masked.
-# Bluetooth devices are left out of the input devices and the kernel messages: their names are
-# the ones their owners gave them. HW_DMI_DIR and HW_INPUT_DEVICES are for the test
-# (tests/hardware/test-collect-hw.sh).
+# No serial numbers and no host name are collected; network hardware addresses are masked, also
+# in the names of interfaces (wlx...). Bluetooth devices are left out of the input devices and
+# the kernel messages: their names are the ones their owners gave them. Batteries of connected
+# devices are left out: the kernel names many of them after the serial number. HW_DMI_DIR,
+# HW_INPUT_DEVICES and HW_POWER_SUPPLY are for the test (tests/hardware/test-collect-hw.sh).
 export LC_ALL=C
 dmi_dir="${HW_DMI_DIR:-/sys/class/dmi/id}"
 input_devices="${HW_INPUT_DEVICES:-/proc/bus/input/devices}"
+power_supply="${HW_POWER_SUPPLY:-/sys/class/power_supply}"
 dmi() { cat "$dmi_dir/$1" 2>/dev/null; }
 
 # A name that the firmware left as a placeholder says nothing about the model.
@@ -66,8 +68,11 @@ if [[ -f "$out/hw.txt" ]] && ! diff -q <(identity) <(grep -E "$identity_keys" "$
 fi
 
 echo "Collecting hardware information into $out"
-echo "The sudo password is needed to read the kernel messages."
-sudo -v || echo "No sudo: the kernel-messages section will be empty."
+# A live system runs sudo without a password, but "sudo -v" can ask for one there all the same.
+if ! sudo -n true 2>/dev/null; then
+    echo "The sudo password is needed to read the kernel messages."
+    sudo -v || echo "No sudo: the kernel-messages section will be empty."
+fi
 
 sec() { printf '\n===== %s =====\n' "$1"; }
 {
@@ -119,7 +124,15 @@ for c in /sys/class/drm/card*-*; do
 done
 
 sec "battery, backlight, sensors, sleep"
-ls /sys/class/power_supply /sys/class/backlight /sys/bus/iio/devices 2>&1
+# Not the batteries of connected devices (a mouse, a pen: scope "Device"), see the top.
+echo "power supplies:"
+left_out=0
+for p in "$power_supply"/*; do
+    [ -e "$p" ] || continue
+    if [ "$(cat "$p/scope" 2>/dev/null)" = Device ]; then left_out=$((left_out + 1)); else echo "${p##*/}"; fi
+done
+echo "(batteries of connected devices left out: $left_out)"
+ls /sys/class/backlight /sys/bus/iio/devices 2>&1
 cat /sys/power/mem_sleep 2>/dev/null
 
 sec "firmware boot mode"
@@ -128,10 +141,12 @@ sb=/sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c
 [ -r "$sb" ] && echo "Secure Boot (1 = on):$(od -An -tu1 -j4 -N1 "$sb")"
 
 sec "kernel messages about firmware files and key drivers"
-# Lines that name a Bluetooth device (a HID device on bus 0005, BlueZ's AVRCP input) are left out.
-sudo dmesg | grep -iE 'firmware|microcode|rtsx|\bmmc|sdhci|iwlwifi|ath[0-9]+k|rtw[0-9_]+|mt7[0-9]+|brcmfmac|bluetooth|i915|\bxe\b|amdgpu|radeon|nouveau|snd_hda|sof-audio|acp[0-9_-]|i2c_hid|elan|synaptics|touchpad' \
-    | grep -viE 'BLUETOOTH HID|\(AVRCP\)|\b0005:[0-9a-f]{4}:[0-9a-f]{4}'
-} 2>&1 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g' > "$out/hw.txt"
+# Lines that name a Bluetooth device (a HID device on bus 0005, BlueZ's AVRCP input) are left out,
+# and systemd's, one of which is the host name. sudo's own messages can hold the host name too.
+sudo dmesg 2>/dev/null | grep -iE 'firmware|microcode|rtsx|\bmmc|sdhci|iwlwifi|ath[0-9]+k|rtw[0-9_]+|mt7[0-9]+|brcmfmac|bluetooth|i915|\bxe\b|amdgpu|radeon|nouveau|snd_hda|sof-audio|acp[0-9_-]|i2c_hid|elan|synaptics|touchpad' \
+    | grep -viE 'BLUETOOTH HID|\(AVRCP\)|\b0005:[0-9a-f]{4}:[0-9a-f]{4}|\bsystemd(-[a-z]+)*\[[0-9]+\]:'
+} 2>&1 | sed -E 's/([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}/xx:xx:xx:xx:xx:xx/g
+    s/\b(en|wl|ww|ib|sl)x[0-9a-f]{12}/\1x<address>/g' > "$out/hw.txt"
 
 zcat /proc/config.gz > "$out/kernel-config.txt" 2>/dev/null \
     || cp "/boot/config-$(uname -r)" "$out/kernel-config.txt" 2>/dev/null \

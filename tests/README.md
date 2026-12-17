@@ -106,7 +106,7 @@ notebook's address or `localhost`.
 
 | File | Needs | What it does |
 |---|---|---|
-| `test-collect-hw.sh` | nothing (run by `scripts/check.sh`) | `docs/hardware/collect-hw.sh` against a stand-in DMI folder, input device list, `sudo` and `dmesg`: the folder it picks (placeholder names, Lenovo's machine types), no overwriting of another machine's inventory, no Bluetooth device names, the kernel-message filter |
+| `test-collect-hw.sh` | nothing (run by `scripts/check.sh`) | `docs/hardware/collect-hw.sh` against a stand-in DMI folder, input device list, power supplies, `sudo` and `dmesg`: the folder it picks (placeholder names, Lenovo's machine types), no overwriting of another machine's inventory, nothing private in `hw.txt` (Bluetooth device names, the host name, network addresses, serial numbers in battery names), the kernel-message filter, no password question where `sudo` needs none |
 
 ## The tablet (`tests/tablet/`)
 
