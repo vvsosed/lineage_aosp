@@ -1,0 +1,53 @@
+Subject: [PATCH] rtw88: close the interfaces before the chip sleeps at shutdown
+
+Applies to kernel/virt/virtio of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches). It reaches a device only through the kernel stage
+(scripts/build-kernel.sh), not through the Android build alone.
+
+At a restart or a power off the kernel calls the driver's shutdown function and nothing else:
+the Wi-Fi interface is still up, and mac80211 and the driver go on with their work. The
+function put the chip into D3hot all the same. A register write after that is refused by the
+chip (PCIe error "Unsupported Request").
+
+Why it matters: on the notebook (RTL8821CE) the restart of 2026-12-17 hung for five minutes.
+0.1 s after "Reboot ending, jumping to kernel" a write to the chip's register 0xa80, which the
+driver writes when it sets the channel, was refused. The root port's error handler
+(aer_root_reset -> pci_bus_lock) then waited for the device lock that the shutdown of the same
+port held (device_shutdown -> pcie_portdrv_shutdown -> free_irq), while that waited for the
+handler to end. init's watchdog restarted the machine after 300 s. The deadlock itself is in
+the PCI code and known ("PCI: Fix AB-BA deadlock between aer_isr() and device_shutdown()",
+linux-pci, January 2026; not solved upstream on 2026-12-17); this patch takes away its cause.
+
+cfg80211_shutdown_all_interfaces() is what a radio kill switch uses: it closes every interface
+as "ip link set down" does, so the scan is cancelled, the driver's work is stopped and the chip
+is switched off. Without a Realtek rtw88 PCIe chip nothing changes.
+
+diff --git a/drivers/net/wireless/realtek/rtw88/pci.c b/drivers/net/wireless/realtek/rtw88/pci.c
+index ec0a45b..91c3552 100644
+--- a/drivers/net/wireless/realtek/rtw88/pci.c
++++ b/drivers/net/wireless/realtek/rtw88/pci.c
+@@ -4,6 +4,7 @@
+ 
+ #include <linux/module.h>
+ #include <linux/pci.h>
++#include <linux/rtnetlink.h>
+ #include "main.h"
+ #include "pci.h"
+ #include "reg.h"
+@@ -1876,6 +1877,16 @@ void rtw_pci_shutdown(struct pci_dev *pdev)
+ 	rtwdev = hw->priv;
+ 	chip = rtwdev->chip;
+ 
++	/* lineage_aosp project: a restart calls only this function, with the
++	 * interfaces still up. Close them, which ends a scan and the driver's
++	 * own work and switches the chip off: a write to the chip after the
++	 * change to D3hot is a PCIe error, and the port's error recovery and
++	 * its shutdown then wait for each other.
++	 */
++	rtnl_lock();
++	cfg80211_shutdown_all_interfaces(hw->wiphy);
++	rtnl_unlock();
++
+ 	if (chip->ops->shutdown)
+ 		chip->ops->shutdown(rtwdev);
+ 

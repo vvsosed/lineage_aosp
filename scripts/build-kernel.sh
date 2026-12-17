@@ -28,6 +28,10 @@ breakfast "$AOSP_DEVICE"
 
 [[ -f kernel/virt/virtio/Makefile ]] || die "kernel source missing at kernel/virt/virtio"
 
+# After breakfast, which on a new PC downloads the kernel source. build-aosp.sh applies the
+# patches too, but it takes the kernel ready-made: one to the kernel has to be in here.
+apply_project_patches
+
 m ${BUILD_JOBS:+-j"$BUILD_JOBS"} prebuilt-kernel-repo
 
 # The result is at kernel-virtio/<kernel version>/<arch>/[<page size>/] in the product

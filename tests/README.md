@@ -101,6 +101,8 @@ notebook's address or `localhost`.
 | `usb-storage/stick.sh plug\|unplug NAME [FILE]` | VM, `VM_DIR` | Plugs a disk file into a running VM as a USB stick |
 | `wifi/wifi-mon.sh`, `wifi-deep-off.sh`, `wifi-recover.sh` | on the notebook, as root, detached | The driver's complaints into a file; deep power saving off; Wi-Fi brought back (restarts the notebook if that fails) |
 | `wifi/soak-wait.py`, `wifi-cycle.py` | notebook | Waits for the end of a Wi-Fi soak; bursts of traffic with idle gaps |
+| `wifi/restart-scan.sh ADDRESS --yes [TIMES]` | notebook | **Restarts the notebook**, while its Wi-Fi scans (`wifi/scan-until-restart.sh` runs on the notebook): how long it was away, PCIe errors, init's watchdog |
+| `wifi/test-shutdown-module.sh` | kernel stage and build output of `tm1709_car` (run by `scripts/check.sh --images`) | The compiled Wi-Fi module closes its interfaces before the chip sleeps |
 
 ## Settings (`tests/settings/`)
 
@@ -108,6 +110,7 @@ notebook's address or `localhost`.
 |---|---|---|
 | `test-settings.sh` | nothing (run by `scripts/check.sh`) | `local.env`, `scripts/env.sh`, `scripts/env_settings.py`, and what `container.sh` mounts and passes on, in a copy of `scripts/` with a stand-in `docker`: a fresh clone stops with a reason before anything is written, the ways people write such a file, the environment wins, Python gets the same values. Fails when a script or test names a folder of one PC |
 | `test-first-sync.sh` | nothing (run by `scripts/check.sh`) | `scripts/sync.sh` in an empty folder, and after an interrupted download, with stand-in `repo`, `ccache` and `git-lfs` |
+| `test-kernel-patches.sh` | nothing (run by `scripts/check.sh`) | `scripts/build-kernel.sh` compiles the kernel source with this project's patches in it, also when the source arrives only during the stage |
 
 A test that needs the source tree or the build output sources `scripts/env.sh` for `AOSP_SRC`, `AOSP_OUT` and `AOSP_WORK`, and calls `require_source` for the tree.
 

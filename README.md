@@ -184,7 +184,7 @@ The build writes to the standard `out` directory inside the source tree. In the 
 
 Only `lineage_*` products can build the kernel inline. The AOSP product takes a prebuilt kernel from `device/virt/kernel-virtio/`, and no public prebuilt exists. So:
 
-1. `build-kernel.sh` selects the LineageOS product, runs `m prebuilt-kernel-repo`, and copies the result into `device/virt/kernel-virtio/`.
+1. `build-kernel.sh` selects the LineageOS product, applies the patches, runs `m prebuilt-kernel-repo`, and copies the result into `device/virt/kernel-virtio/`.
 2. `build-aosp.sh` hides the kernel source's top-level `Makefile` (renames it to `Makefile.parked`) so the prebuilt is used, selects the AOSP product (`aosp_vm_x86_64`) through environment variables, and runs `m diskimage-vda`. `build-kernel.sh` and `sync.sh` rename it back.
 
 The kernel source directory itself has to stay in the tree: the build records the revision of every repository (`repo manifest -r`), and that fails if a repository's directory is missing.
@@ -283,7 +283,7 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | `device/vm/virtio_x86_64_car/`, `device/x86_64_pc/tm1709_car/` | Android Automotive: the two car devices, each a thin layer over the PC device |
 | `device/shared/apps/google/` | Android Automotive and the tablet: the definitions that make microG and Google Maps preinstalled apps, with their permissions. The APK files stay in `~/aosp/apps/`; the build copies both into the source tree when the files are there |
 | `device/shared/products/BoardConfigLocalApps.mk` | Android Automotive and the tablet: the one board setting those apps need (microG's native libraries are installed next to its APK as plain files) |
-| `patches/` | Changes to the source tree itself (thirty-five on 2026-12-02, each listed with what it does in `docs/notes/patches.md`), one file per change with its reason at the top, under the path of the repository it applies to. Applied by `build-aosp.sh`, taken out by `sync.sh` before it runs `repo sync`. A patch can be edited or removed here: the build keeps a copy of what it applied in the source tree (`.project-patches`) and takes the old version out first |
+| `patches/` | Changes to the source tree itself (thirty-six on 2026-12-17, each listed with what it does in `docs/notes/patches.md`), one file per change with its reason at the top, under the path of the repository it applies to. Applied by `build-aosp.sh` and `build-kernel.sh` (a patch to the kernel needs the kernel stage), taken out by `sync.sh` before it runs `repo sync`. A patch can be edited or removed here: the build keeps a copy of what it applied in the source tree (`.project-patches`) and takes the old version out first |
 | `docs/hardware/collect-hw.sh` | Collects a computer's hardware inventory (run it there, under any Linux) into `docs/hardware/<model>/` |
 | `docs/hardware/tm1709/` | Notebook: its hardware inventory |
 | `docs/lineageos-x86_64-qemu.md` | The procedure that worked, in detail: commands under each script, problems and their causes, measured times and sizes |
