@@ -44,6 +44,7 @@ mkdir "$t/c"; mkfake "$t/c"
 check "not ext4" "super_2.img" "$repo/scripts/tab-firmware.sh" "$t/c/TB-J606L_S320435_250303_ROW.zip"
 
 rm -rf "$t"
-[[ ! -e "$HOME/aosp/tab" ]] || echo "note: $HOME/aosp/tab exists (made by a real run, not by these tests)"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+[[ ! -e "$AOSP_TAB" ]] || echo "note: $AOSP_TAB exists (made by a real run, not by these tests)"
 echo "failures: $fails"
 exit $fails

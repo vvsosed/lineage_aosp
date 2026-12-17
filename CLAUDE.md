@@ -133,7 +133,7 @@ docker wait aosp-build        # blocks until it exits; run this in the backgroun
 
 ```bash
 scripts/container.sh bash -c 'cd "$AOSP_SRC" && repo list --all' > /tmp/repo-list.txt
-scripts/reset-unfetched.py --src /media/SosedData2/aosp/lineage-24.0 --list /tmp/repo-list.txt
+scripts/reset-unfetched.py --list /tmp/repo-list.txt
 ```
 
 The size of `.repo` alone is not a reliable indicator: on 2026-11-14 most of its growth was unwanted full-history data (`docs/notes/build.md`).
@@ -147,7 +147,7 @@ Real verification still means running the step and reading its log: `scripts/che
 - **Host:** `image-build.sh`, `container.sh`, `check.sh`, the VM scripts (`vm-create.sh`, `vm-run.sh`, `qmp.py`), the notebook's (`card-write.sh`, `card-check.py`, `notebook-check.py`, `notebook-update.py`, `notebook-firmware.sh`, `car-map.sh`) and the tablet's (`tab-firmware.sh`, `tab-flash.sh`, `tab-check.sh`, `tab-apps.sh`).
 - **Container:** `sync.sh`, `sync-projects.sh`, `build-kernel.sh`, `build-aosp.sh`, `tab-extract.sh`. They call `require_container` and refuse to run on the host.
 
-`scripts/env.sh` is the single source of paths and settings; every script sources it. `container.sh` mounts the directories at **identical paths** inside the container and passes settings in with explicit `-e` flags. A new environment variable that a container-side script reads must be added to the `args` list in `container.sh`, or it silently never arrives.
+`scripts/env.sh` is the single source of paths and settings; every script sources it, and the Python scripts ask it through `scripts/env_settings.py`. The folders of one PC are in `local.env` (git ignores it; template `local.env.example`), which `env.sh` reads; the environment wins over it. `AOSP_ROOT` has no default: whatever touches the source tree calls `require_source`. No script or test names a folder of one PC (`tests/settings/test-settings.sh` looks for it). In the tool shell: `"$(scripts/env_settings.py AOSP_SRC)"`. `container.sh` mounts the directories at **identical paths** inside the container and passes settings in with explicit `-e` flags. A new environment variable that a container-side script reads must be added to the `args` list in `container.sh`, or it silently never arrives.
 
 ### What the build puts into the source tree
 
@@ -164,7 +164,7 @@ Real verification still means running the step and reading its log: `scripts/che
 
 | Path | Contents |
 |---|---|
-| `/media/SosedData2/aosp/lineage-24.0` | Source tree, on an HDD |
+| `$AOSP_SRC`, that is `AOSP_ROOT` of `local.env` + `/lineage-24.0` | Source tree, on an HDD |
 | `~/aosp/out` | Build output (`AOSP_OUT`), on the NVMe system disk. `container.sh` mounts it at `$AOSP_SRC/out`; the build uses the relative default `out`. On 2026-12-01 it holds `aosp_tm1709_car`, `lineage_J606L` and `lineage_J606L_car` (295 GB): any other product is a full build |
 | `~/aosp/ccache`, `~/aosp/home` | ccache, container `$HOME` |
 | `~/aosp/logs` | Step logs (`NAME.log`) and one folder per piece of work with its results (`<topic>-<date>/`) |
@@ -236,6 +236,7 @@ Each of these cost time at least once. The note named in brackets has the story.
 **Testing**
 - **A boot that completes is not proof of a good boot**: run `scripts/notebook-check.py ADDRESS`, look at the screen, read the kernel log for refusals. The system partitions have no verity.
 - **Try every notebook build as an update in the test VM that runs the notebook's current image** before it goes to the notebook; a first boot from a freshly written disk differs from every later one, and an update differs from both. `PRODUCT_COMPRESSED_APEX := false` must stay for that reason. [sd-card-period, notebook-updates]
+- **A test that runs the scripts with no settings must first prove that they find no source tree, and stop if they do.** On 2026-12-17 the first run of `tests/settings/test-settings.sh`, against the `env.sh` whose default was still the real disk, took all the patches and the installed microG folder out of the real tree.
 - **Test a guard in the case it guards against.** Two builds went by before vold's guard for the system disk was run with the system on USB. [notebook-usb-sticks]
 - **A test of a vendor service's code outside the service proves nothing about SELinux**; only the service in its own domain on the real hardware does. The VM has no Intel GPU, no backlight, no battery, no thermal zone, no real camera. [notebook-video]
 - **When a picture in the VM disagrees with the app's state, read `$VM_DIR/qemu.out` first**: a rejected drawing command freezes that window for the rest of the boot (Google Maps' place cards, the camera's preview). Camera tests need `--no-gl`. [vm, notebook-camera]

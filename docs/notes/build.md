@@ -16,6 +16,7 @@ What has gone wrong with the sync and the build on this machine, and what was re
 - **Unauthenticated GitHub API calls are limited to 60 per hour per IP.** Roomservice uses that API; read upstream files through `raw.githubusercontent.com` or `codeload.github.com` instead of the API.
 - **The connection is about 4-5 MiB/s.** Large downloads take hours; plan around that.
 - **An interrupted sync silently turns into a full-history download.** `repo` (v2.73) keeps `--depth=1` only for projects that are new or already shallow. A failed attempt leaves empty project directories behind, and the next attempt then fetches those projects with their whole history (the prebuilt toolchains alone are hundreds of GB). `sync.sh` now runs `scripts/reset-unfetched.py --apply` before every attempt, which removes never-finished project directories so they count as new again. To check a running sync, look for `--depth=1` in `docker top aosp-sync -eo args | grep 'git fetch'`.
+- **The first sync of an empty folder ended after ten seconds with "no projects in .../repo-list.txt" (found and fixed on 2026-12-17).** `sync.sh` resets unfinished projects before every attempt, and `repo list` names only the projects that exist, which is none in a new tree. The tree here never showed it: it existed before the reset was written. Found by starting a sync with an empty home and an empty `AOSP_ROOT`; with the fix it had ten repositories after 20 seconds. `tests/settings/test-first-sync.sh` covers it.
 
 ## The output directory
 

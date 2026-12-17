@@ -6,8 +6,9 @@
 # ro.*.build.version.incremental) put back to the baseline build's, a build.prop must give
 # the baseline's checksum. Reads only.
 set -u
-B="${1:-$HOME/aosp/logs/tablet-port-2026-11-29/notebook-baseline.sha256}"
-P="${2:-$HOME/aosp/out/target/product/tm1709_car}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+B="${1:-$AOSP_WORK/logs/tablet-port-2026-11-29/notebook-baseline.sha256}"
+P="${2:-$AOSP_OUT/target/product/tm1709_car}"
 old_date='Fri Nov 20 20:22:20 UTC 2026'   # the baseline build (notebook, 20:36 UTC 2026-11-20)
 old_utc=1795206140
 fails=0

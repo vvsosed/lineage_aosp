@@ -2,7 +2,8 @@
 # Write the build's own boot.img to boot_a from the bootloader and restart. TAB_SERIAL=... flash-own-boot.sh LOG
 set -uo pipefail
 exec < /dev/null
-S="${TAB_SERIAL:?}"; O="$HOME/aosp/out/target/product/J606L"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+S="${TAB_SERIAL:?}"; O="$AOSP_OUT/target/product/J606L"
 {
     echo "boot.img $(sha256sum "$O/boot.img" | cut -c1-8)"
     if ! fastboot devices | grep -q "^$S[[:space:]]*fastboot$"; then

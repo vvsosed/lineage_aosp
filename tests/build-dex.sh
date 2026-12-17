@@ -9,8 +9,10 @@
 # The programs reach hidden classes by reflection, so the SDK is all they are compiled against.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SRC="${AOSP_SRC:-/media/SosedData2/aosp/lineage-24.0}"
-OUT="${AOSP_OUT:-${AOSP_WORK:-$HOME/aosp}/out}"
+source "$here/../scripts/env.sh"
+require_source
+SRC="$AOSP_SRC"
+OUT="$AOSP_OUT"
 sdk="$SRC/prebuilts/sdk/current/public/android.jar"
 d8="$OUT/host/linux-x86/bin/d8"
 [[ -f "$sdk" ]] || { echo "ERROR: no $sdk (AOSP_SRC)" >&2; exit 1; }

@@ -4,8 +4,10 @@
 # Usage: ff-configure.sh SRC_COPY WORKDIR
 set -euo pipefail
 src=$1; work=$2; shift 2
-S=/media/SosedData2/aosp/lineage-24.0
-O=$HOME/aosp/out/soong/.intermediates
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+require_source
+S=$AOSP_SRC
+O=$AOSP_OUT/soong/.intermediates
 TC=$S/prebuilts/clang/host/linux-x86/clang-r584948b/bin
 sysroot=$work/sysroot
 api=37

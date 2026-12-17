@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Task 4: checks of a lineage_J606L build output (the brief's Step 2 and Step 3).
-#   test-build-outputs.sh [PRODUCT_OUT]     default ~/aosp/out/target/product/J606L
+#   test-build-outputs.sh [PRODUCT_OUT]     default $AOSP_OUT/target/product/J606L
 # Reads only. One line per failed check; "failures: N" at the end, exit N.
 set -u
-P="${1:-$HOME/aosp/out/target/product/J606L}"
-V="${AOSP_SRC:-/media/SosedData2/aosp/lineage-24.0}/vendor/lenovo/J606L/prebuilt"
-H=$HOME/aosp/out/host/linux-x86/bin
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+require_source
+P="${1:-$AOSP_OUT/target/product/J606L}"
+V="$AOSP_SRC/vendor/lenovo/J606L/prebuilt"
+H=$AOSP_OUT/host/linux-x86/bin
 # The lenovo-tab project (the stock restore of 2026-11-28) beside this repository.
 tools="${LENOVO_TAB_TOOLS:-$(dirname "$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)")/lenovo-tab/tools}"
 limit=6438256640

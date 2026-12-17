@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Checks the tablet's build output for the FFmpeg codec service (plan 2026-11-30-tablet-ffmpeg-codecs,
 # Task 1). Reads only. One ok/FAIL line per check; the exit code is the number of failures.
-#   test-ffmpeg-image.sh [OUT]      OUT: ~/aosp/out/target/product/J606L
+#   test-ffmpeg-image.sh [OUT]      OUT: $AOSP_OUT/target/product/J606L
 set -uo pipefail
-OUT="${1:-$HOME/aosp/out/target/product/J606L}"
-AVBTOOL="${AVBTOOL:-$HOME/aosp/out/host/linux-x86/bin/avbtool}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+OUT="${1:-$AOSP_OUT/target/product/J606L}"
+AVBTOOL="${AVBTOOL:-$AOSP_OUT/host/linux-x86/bin/avbtool}"
 fail=0
 check() { if [[ "$1" == 0 ]]; then echo "ok    $2"; else echo "FAIL  $2${3:+: $3}"; fail=$((fail + 1)); fi; }
 

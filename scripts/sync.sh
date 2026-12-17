@@ -40,6 +40,8 @@ cp "$script_dir/../manifests/lineage_aosp.xml" .repo/local_manifests/lineage_aos
 # the prebuilt toolchains). Make such projects new again before every attempt.
 reset_unfetched() {
     repo list > "$HOME/repo-list.txt" </dev/null
+    # It names the projects that exist: none yet in the first sync of a new tree.
+    [[ -s "$HOME/repo-list.txt" ]] || return 0
     python3 "$script_dir/reset-unfetched.py" --src "$AOSP_SRC" --list "$HOME/repo-list.txt" --apply
 }
 

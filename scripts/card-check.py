@@ -6,7 +6,8 @@ the host.
     scripts/card-check.py IMAGE FILE [OUTDIR]          a card image file needs no sudo
 
     IMAGE   the disk image the card was written from (disk-vda.img of the notebook product)
-    OUTDIR  where the report and the copies go (default: ~/aosp/logs/card-check-DATE-TIME)
+    OUTDIR  where the report and the copies go (default:
+            $AOSP_WORK/logs/card-check-DATE-TIME; AOSP_WORK: ~/aosp, or what local.env says)
 
 For every partition of IMAGE it reports whether the card still holds the same bytes, and if
 not, how many 1 MiB pieces differ and where. Partitions that Android or GRUB write to (EFI,
@@ -33,6 +34,10 @@ import stat
 import subprocess
 import sys
 import time
+
+sys.dont_write_bytecode = True      # no __pycache__ in scripts/
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # for python3 -I too
+from env_settings import setting  # noqa: E402
 
 MIB = 1 << 20
 # Partitions that change while Android runs: bootloader messages, encryption keys and
@@ -70,7 +75,7 @@ def main():
     if len(sys.argv) == 4:
         outdir = sys.argv[3]
     else:
-        outdir = os.path.join(pwd.getpwuid(uid).pw_dir, "aosp", "logs",
+        outdir = os.path.join(setting("AOSP_WORK", home=pwd.getpwuid(uid).pw_dir), "logs",
                               time.strftime("card-check-%Y%m%d-%H%M%S"))
     os.makedirs(outdir, exist_ok=True)
     report = open(os.path.join(outdir, "report.txt"), "w")

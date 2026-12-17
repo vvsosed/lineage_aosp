@@ -2,7 +2,8 @@
 # Task 7: the built display HAL core (vendor/lib64/libsdmcore.so) carries the change of
 # patches/hardware/qcom-caf/sm8250/display/0001 (its new log message) and not the old one.
 # Reads only.
-P="${1:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+P="${1:-$AOSP_OUT/target/product/J606L}"
 f="$P/vendor/lib64/libsdmcore.so"
 fails=0
 s="$(strings "$f")"

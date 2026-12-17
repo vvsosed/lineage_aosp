@@ -3,9 +3,10 @@
 #  - ueventd may read the Wi-Fi MAC behind its firmware link (the kernel may not: neverallow)
 #  - spi1.0's wakeup directory of 4a94000.spi is labelled sysfs_wakeup
 #  - SurfaceFlinger still may NOT read vendor firmware (neverallow; ueventd loads it instead)
-P="${1:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+P="${1:-$AOSP_OUT/target/product/J606L}"
 POL=$P/vendor/etc/selinux/precompiled_sepolicy
-SA=$HOME/aosp/out/host/linux-x86/bin/sepolicy-analyze
+SA=$AOSP_OUT/host/linux-x86/bin/sepolicy-analyze
 fail=0
 allowed() { "$SA" "$POL" neverallow -n "neverallow $1;" 2>&1 | grep -q 'violated by allow'; }
 allowed "ueventd mnt_vendor_file:file read" || { echo "FAIL: ueventd cannot read mnt_vendor_file (Wi-Fi MAC fallback)"; fail=$((fail+1)); }

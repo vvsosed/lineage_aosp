@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Task 7: libsdmcore.so must carry patch 0002 (the default resource manager never hands out a
 # virtual pipe alone, and reserves no DMA pipes as "splash RGB pipes"). Reads only.
-P="${1:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+P="${1:-$AOSP_OUT/target/product/J606L}"
 fail=0
 for l in vendor/lib64/libsdmcore.so vendor/lib/libsdmcore.so; do
   [[ -e "$P/$l" ]] || continue

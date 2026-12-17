@@ -1,16 +1,53 @@
-# Shared settings for all scripts. Source this file; do not execute it.
-# Every value can be overridden from the environment.
+# Shared settings for all scripts. Source this file; do not execute it. Python scripts, and a
+# shell that is not bash, get the same values from scripts/env_settings.py.
+# What differs from PC to PC is in local.env (template: local.env.example); every value can
+# also be set in the environment, for one command or for good.
 
-# --- HDD: source tree -------------------------------------------------------
-# The parent directory is what gets mounted into the container.
-export AOSP_ROOT="${AOSP_ROOT:-/media/SosedData2/aosp}"
+die() { echo "ERROR: $*" >&2; exit 1; }
+
+# --- This PC: local.env -------------------------------------------------------
+# NAME=value lines in the project folder, for any variable that the scripts read; git ignores the
+# file. A variable that is already set in the environment wins, so a single command can differ
+# (AOSP_DEVICE=J606L scripts/container.sh ...), and inside the container the values that
+# container.sh passes win. Read, not sourced: only "~" at the start and $HOME are replaced.
+_read_local_env() {
+    local file="$1" line name value n=0
+    [[ -f "$file" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        n=$((n + 1))
+        line="${line%$'\r'}"
+        [[ ! "$line" =~ ^[[:space:]]*(#|$) ]] || continue
+        [[ "$line" =~ ^[[:space:]]*(export[[:space:]]+)?([A-Z_][A-Z0-9_]*)=(.*)$ ]] \
+            || die "$file, line $n: not NAME=value: $line"
+        name="${BASH_REMATCH[2]}" value="${BASH_REMATCH[3]}"
+        if [[ "$value" =~ ^\"([^\"]*)\"[[:space:]]*(#.*)?$ || "$value" =~ ^\'([^\']*)\'[[:space:]]*(#.*)?$ ]]; then
+            value="${BASH_REMATCH[1]}"
+        else
+            [[ "$value" != "#"* ]] || value=""
+            value="${value%%[[:space:]]#*}"                   # a comment after the value
+            value="${value%"${value##*[![:space:]]}"}"        # spaces at the end
+        fi
+        [[ "$value" != "~" && "$value" != "~/"* ]] || value="$HOME${value#\~}"
+        value="${value//\$HOME/$HOME}"
+        value="${value//\$\{HOME\}/$HOME}"
+        [[ -n "${!name:-}" ]] || export "$name=$value"
+    done < "$file"
+}
+_read_local_env "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/local.env"
+
+# --- Source tree --------------------------------------------------------------
+# AOSP_ROOT is the directory that gets mounted into the container; the tree is below it. It has
+# no default: the source takes 150-200 GB, which must not land on the wrong disk unnoticed.
+# Scripts that need the tree call require_source; the others (the VM, the notebook) run without.
 export AOSP_BRANCH="${AOSP_BRANCH:-lineage-24.0}"
-export AOSP_SRC="${AOSP_SRC:-$AOSP_ROOT/$AOSP_BRANCH}"
+export AOSP_ROOT="${AOSP_ROOT:-}"
+if [[ -z "$AOSP_ROOT" && -n "${AOSP_SRC:-}" ]]; then AOSP_ROOT="${AOSP_SRC%/*}"; fi
+export AOSP_SRC="${AOSP_SRC:-${AOSP_ROOT:+$AOSP_ROOT/$AOSP_BRANCH}}"
 # Where earlier versions of these scripts parked the kernel source. Only used to move it
 # back into the tree if it is still there (kernel_source_restore_dir below).
-export KERNEL_STASH="${KERNEL_STASH:-$AOSP_ROOT/kernel-virt-virtio.src}"
+export KERNEL_STASH="${KERNEL_STASH:-${AOSP_ROOT:+$AOSP_ROOT/kernel-virt-virtio.src}}"
 
-# --- NVMe: build output, ccache, container home, logs, VM disks ---------------
+# --- Fast disk: build output, ccache, container home, logs, VM disks -----------
 export AOSP_WORK="${AOSP_WORK:-$HOME/aosp}"
 # Build output directory on the host. container.sh also mounts it at $AOSP_SRC/out, and the
 # build uses that default, relative "out": Android 17's build executor (siso) cannot load its
@@ -66,10 +103,21 @@ else
     export PRODUCT_OUT_DIR="$AOSP_OUT/target/product/$AOSP_DEVICE"
 fi
 
-die() { echo "ERROR: $*" >&2; exit 1; }
+# For everything that reads or changes the source tree. An empty AOSP_SRC would turn
+# "$AOSP_SRC/device" into "/device".
+require_source() {
+    local v
+    [[ -n "$AOSP_SRC" ]] || die "AOSP_ROOT is not set: the folder for the Android source tree (150-200 GB).
+       Copy local.env.example to local.env in $(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) and name it there."
+    for v in AOSP_ROOT AOSP_SRC AOSP_WORK AOSP_OUT; do
+        [[ "${!v}" == /* ]] || die "$v must be an absolute path, not '${!v}'"
+        [[ "${!v}" != *[[:space:]]* ]] || die "$v must not contain a space, Android does not build there: '${!v}'"
+    done
+}
 
 require_container() {
     [[ -n "${AOSP_IN_CONTAINER:-}" ]] || die "run this inside the build container: scripts/container.sh scripts/$(basename "$0")"
+    require_source
 }
 
 # The device makefiles build the kernel from source whenever kernel/virt/virtio/Makefile
@@ -87,6 +135,7 @@ kernel_source_restore_dir() {
 }
 
 kernel_source_show() {
+    require_source
     local k="$AOSP_SRC/kernel/virt/virtio"
     kernel_source_restore_dir
     if [[ -f "$k/Makefile.parked" && ! -e "$k/Makefile" ]]; then
@@ -96,6 +145,7 @@ kernel_source_show() {
 }
 
 kernel_source_hide() {
+    require_source
     local k="$AOSP_SRC/kernel/virt/virtio"
     kernel_source_restore_dir
     if [[ -f "$k/Makefile" ]]; then
@@ -130,6 +180,7 @@ OWN_DEVICE_ONLY=(device/arm64_tablet/J606L device/arm64_tablet/J606L_car)
 # maker (vendor/<maker>/<device>), and this project's folders are named by machine.
 declare -gA OWN_DEVICE_VENDOR=([device/arm64_tablet/J606L]=vendor/lenovo/J606L)
 install_project_device() {
+    require_source
     local project d rel o own_only vendor
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     for d in "$project"/device/*/*; do
@@ -179,6 +230,7 @@ install_project_device() {
 # sort) and with microG's native libraries unpacked. With one missing it is removed from the
 # tree, and aosp_car.mk, which tests for it, builds the products without these apps.
 install_project_apps() {
+    require_source
     local project src dst apps gms vending maps
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     src="$project/device/shared/apps/google"
@@ -259,6 +311,7 @@ _patches_take_out() {      # $1 = "all", or "stale": only those changed or remov
 }
 
 apply_project_patches() {
+    require_source
     local project store p rel repo
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     store="$(_patch_store)"
@@ -286,6 +339,7 @@ apply_project_patches() {
 }
 
 revert_project_patches() {
+    require_source
     local project p rel repo
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     _patches_take_out all

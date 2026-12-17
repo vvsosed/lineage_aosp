@@ -4,7 +4,8 @@
 # sepolicy-analyze has no "is this allowed" query, but its neverallow check reports a rule
 # that allows what a statement forbids: a reported violation means "allowed". It reports
 # when any one permission of a set is allowed, so every permission is asked on its own.
-tool=~/aosp/out/host/linux-x86/bin/sepolicy-analyze
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+tool=$AOSP_OUT/host/linux-x86/bin/sepolicy-analyze
 ok=0
 while read -r what source target perms; do
     missing=""

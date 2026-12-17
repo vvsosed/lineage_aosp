@@ -1,10 +1,12 @@
 import os, sys, time
 sys.path.insert(0, ".")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../scripts"))
+from env_settings import setting  # noqa: E402
 import stucktest as s
 import realtest as r
 z = s.z
-D = os.path.expanduser("~/aosp/logs/mouse-wheel-2026-11-18/vm/")
-Q = os.path.expanduser("~/aosp/vm-wheel/qemu.out")
+D = os.path.join(setting("AOSP_WORK"), "logs/mouse-wheel-2026-11-18/vm/")
+Q = os.path.join(setting("AOSP_WORK"), "vm-wheel/qemu.out")
 errs = lambda: open(Q, errors="replace").read().count("Illegal command buffer")
 COAST = (935, 470)
 prop = lambda k, v: z.sh(f"su 0 setprop debug.wheel_zoom.{k} '{v}'")

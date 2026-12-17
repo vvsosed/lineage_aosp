@@ -12,6 +12,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$here/scripts/env.sh"
+require_source
 
 detach_name=""
 if [[ "${1:-}" == "-d" ]]; then
@@ -20,7 +21,7 @@ if [[ "${1:-}" == "-d" ]]; then
     shift 2
 fi
 
-# $AOSP_SRC/out is only a mount point: the output directory on the NVMe disk is mounted
+# $AOSP_SRC/out is only a mount point: the output directory ($AOSP_OUT) is mounted
 # over it. It must exist beforehand, or Docker creates it owned by root.
 mkdir -p "$AOSP_SRC/out" "$AOSP_OUT" "$AOSP_WORK"/{ccache,home,logs,vm}
 

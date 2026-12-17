@@ -95,13 +95,41 @@ The tablet's build output is in `out/target/product/J606L/`; its partitions' cop
 
 Nothing needs `sudo` if those are in place.
 
+## Building on your own PC
+
+```bash
+git clone https://github.com/vvsosed/lineage_aosp.git && cd lineage_aosp
+cp local.env.example local.env     # then set AOSP_ROOT in it: the folder for the source tree
+scripts/check.sh                   # seconds; every line must say ok or skip
+```
+
+Git ignores `local.env`, so your folders stay on your PC. Two of them matter:
+
+| In `local.env` | What goes there | Default |
+|---|---|---|
+| `AOSP_ROOT` | The source tree, 150-200 GB. A hard disk will do | None: the scripts that need it stop and say so |
+| `AOSP_WORK` | Build output, compiler cache, logs, VM disks: about 170 GB for the VM. An SSD if you can | `~/aosp` |
+
+Any other variable of `scripts/env.sh` can be set there too, `BUILD_JOBS=8` for example. A variable in the environment wins over the file, so one command can differ: `AOSP_DEVICE=tm1709 scripts/container.sh ...`. `scripts/env_settings.py NAME` prints the value that the scripts use.
+
+Then follow the steps below. What each machine needs besides the source:
+
+| Machine | Besides the source |
+|---|---|
+| VM | Nothing |
+| Android Automotive (VM, notebook) | Builds without anything; the map card needs the APK files of microG and Google Maps (`docs/automotive.md`) |
+| Notebook | Nothing more, but the image is for this one model. For another PC start with its hardware: `docs/hardware/collect-hw.sh` |
+| Tablet | Lenovo's firmware package and the same APK files (`docs/lenovo-tab-p11-lte.md`) |
+
+A full build on a second PC has not been tried yet. Tested on 2026-12-17, with an empty home and both folders in new places: the checks, the container and the start of the first source sync.
+
 ## Layout
 
-Paths are set in `scripts/env.sh` and can be overridden from the environment.
+The documents write `~/aosp` for `AOSP_WORK`; with another folder in `local.env`, read that instead.
 
-| What | Default path |
+| What | Path |
 |---|---|
-| Source tree | `/media/SosedData2/aosp/lineage-24.0` |
+| Source tree (`AOSP_SRC`) | `lineage-24.0` in `AOSP_ROOT` |
 | Build output (`AOSP_OUT`) | `~/aosp/out`; inside the container it is also mounted at `out` in the source tree |
 | ccache (30 GB cap) | `~/aosp/ccache` |
 | Container home | `~/aosp/home` |
@@ -145,12 +173,12 @@ tail -f ~/aosp/logs/aosp-build.log
 
 ```bash
 scripts/container.sh bash -c 'cd "$AOSP_SRC" && repo list --all' > /tmp/repo-list.txt
-scripts/reset-unfetched.py --src /media/SosedData2/aosp/lineage-24.0 --list /tmp/repo-list.txt
+scripts/reset-unfetched.py --list /tmp/repo-list.txt
 ```
 
 ### Where the build output goes
 
-The build writes to the standard `out` directory inside the source tree. In the container that directory is a mount of `~/aosp/out`, so the data is on the NVMe disk while the source stays on the HDD. Do not set `OUT_DIR`: with an absolute output path, Android 17's build executor (siso) stops within minutes with `failed to load @config//main.star`. On the host, `out` in the source tree is an empty directory.
+The build writes to the standard `out` directory inside the source tree. In the container that directory is a mount of `~/aosp/out`, so the output can be on a fast disk while the source stays on a slow one. Do not set `OUT_DIR`: with an absolute output path, Android 17's build executor (siso) stops within minutes with `failed to load @config//main.star`. On the host, `out` in the source tree is an empty directory.
 
 ### Why the build has two stages
 
@@ -227,7 +255,9 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | File | Purpose |
 |---|---|
 | `docker/Dockerfile` | Build environment |
-| `scripts/env.sh` | Paths and settings shared by all scripts |
+| `local.env.example` | Template of `local.env`, the folders and settings of your PC |
+| `scripts/env.sh` | Paths and settings shared by all scripts; reads `local.env` |
+| `scripts/env_settings.py` | The same settings for the Python scripts and for any other shell: prints the value of a variable |
 | `scripts/image-build.sh` | Builds the Docker image |
 | `scripts/container.sh` | Runs a command or shell in the build container |
 | `scripts/sync.sh` | `repo init` and `repo sync` |

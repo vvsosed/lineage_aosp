@@ -2,10 +2,12 @@
 # Final review item 1: tab-apps.sh with the real apksigner/aapt2 (stand-in adb, --dry-run).
 # A forged "Maps" (package com.google.android.apps.maps, a fresh key whose certificate's locality
 # holds a line break and a fake "Signer #1 certificate SHA-256 digest: <Google's pin>" line) must
-# be refused; the five real files in ~/aosp/apps must all pass (Maps has a rotated v3.1 lineage).
+# be refused; the five real files in $AOSP_WORK/apps must all pass (Maps has a rotated v3.1 lineage).
 set -u
 script="${1:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)/scripts/tab-apps.sh}"
-B=$HOME/aosp/out/host/linux-x86/bin; SRC=/media/SosedData2/aosp/lineage-24.0
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+require_source
+B=$AOSP_OUT/host/linux-x86/bin; SRC=$AOSP_SRC
 w="$(mktemp -d)"; trap 'rm -rf "$w"' EXIT
 fails=0; fail() { echo "FAIL $*"; fails=$((fails+1)); }
 PIN=f0fd6c5b410f25cb25c3b53346c8972fae30f8ee7411df910480ad6b2d60db83
@@ -36,7 +38,7 @@ mkdir -p "$w/apps/googlemaps"
 "$B/apksigner" verify --print-certs "$w/apps/googlemaps/com.google.android.apps.maps_99.apk" 2>/dev/null | grep -q "^Signer #1 certificate SHA-256 digest: $PIN\$" \
     && echo "  forged APK prints the pin on a line of its own (the attack is set up)" || fail "the forged APK does not show the fake line; test setup wrong"
 (cd "$w/apps/googlemaps" && sha256sum *.apk > SHA256SUMS)
-real() { mkdir -p "$w/apps/$1"; ln -s "$HOME"/aosp/apps/$1/*.apk "$w/apps/$1/"; command cp -f "$HOME/aosp/apps/$1/SHA256SUMS" "$w/apps/$1/"; }   # files linked: find does not enter a linked folder
+real() { mkdir -p "$w/apps/$1"; ln -s "$AOSP_WORK"/apps/$1/*.apk "$w/apps/$1/"; command cp -f "$AOSP_WORK/apps/$1/SHA256SUMS" "$w/apps/$1/"; }   # files linked: find does not enter a linked folder
 for d in aurora youtube vlc firefox; do real $d; done
 
 run() { out="$(env PATH="$w/bin:$PATH" TAB_APPS="$w/apps" "$script" --dry-run 2>&1 < /dev/null)"; rc=$?; echo "$out" | sed "s/^/  $1: /"; }

@@ -5,7 +5,8 @@
 # volume range reaches the policy manager, and every track plays at volume "nan" (silence).
 # Checks the build output: exactly one value, in the product's build.prop, 20000.
 set -u
-O="${1:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+O="${1:-$AOSP_OUT/target/product/J606L}"
 fails=0
 hits="$(grep -H '^audio\.service\.client_wait_ms=' "$O"/{system,system_ext,product,vendor,odm}/etc/build.prop "$O"/system/build.prop 2>/dev/null)"
 echo "${hits:-no line}"
