@@ -14,7 +14,9 @@
 # Without that patch this line must not be here: every partition of the image has the
 # type "Linux filesystem", and vold would check and mount the ones in use.
 #
-# Internal SATA disks are mounted the same way, through the "voldmanaged=sata" line: the
+# Internal SATA disks are mounted the same way, through the "voldmanaged=sata" line, but only
+# where GRUB recognised the notebook (androidboot.internal_disks=1, ../../bootmgr/grub; vold
+# leaves the line out otherwise, patches/system/vold/0003): the
 # notebook's 2.5" hard disk with its NTFS partition (/devices/pci0000:00/0000:00:17.0/
 # ata1/...; device.mk has the NTFS driver). The pattern also matches the SSD that Android
 # runs from (ata3), which the same vold patch leaves alone. Until 2026-11-19 there was no

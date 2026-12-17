@@ -21,11 +21,12 @@ This file holds what applies to every task. The history (what was built, measure
 | Before working on | Read |
 |---|---|
 | Any build, the sync, memory, what is left in the build output | `docs/notes/build.md` |
-| A patch to the source tree (the list of all thirty-six) | `docs/notes/patches.md` |
+| A patch to the source tree (the list of all thirty-seven) | `docs/notes/patches.md` |
 | The VM: QEMU's window, GPU address, screenshots, swallowed taps | `docs/notes/vm.md` |
 | The notebook's device folder, GRUB entries, reaching it over adb, the touchpad key | `docs/notes/notebook.md` |
 | Installing a build on the notebook; slots; which build it ran when; a first boot that ends in recovery | `docs/notes/notebook-updates.md` |
 | The notebook's SSD, boot device, EFI partition, `card-write.sh --internal` | `docs/notes/notebook-ssd.md` |
+| The same image on other Intel PCs (Intel NUC): drivers, firmware, NVMe, what was tried | `docs/notes/intel-pc.md` |
 | The notebook's Wi-Fi (a link that dies after hours) | `docs/notes/notebook-wifi.md` |
 | Brightness; SELinux questions to a compiled policy | `docs/notes/notebook-backlight.md` |
 | Battery level, the top bar's battery | `docs/notes/notebook-battery.md` |
@@ -101,7 +102,7 @@ AOSP_DEVICE=J606L_car BUILD_JOBS=8 scripts/container.sh -d aosp-build scripts/bu
 AOSP_DEVICE=tm1709_car scripts/container.sh scripts/build-aosp.sh Aperture   # one module (an app after a change of its code alone: 2 minutes)
 
 scripts/vm-create.sh                                     # VM disks from disk-vda.img (--force wipes the VM)
-scripts/vm-run.sh                                        # start QEMU (--gtk, --no-gl, --headless, --serial-log, --card FILE [--sata]; VM_RES=1280x800)
+scripts/vm-run.sh                                        # start QEMU (--gtk, --no-gl, --headless, --serial-log, --card FILE [--sata|--nvme]; --net e1000e|igb; VM_RES=1280x800)
 scripts/qmp.py status | screenshot F.png | key down ret | powerdown | quit
 adb connect localhost:5555; adb shell reboot -p          # reach the VM; shut it down (QEMU then exits)
 
@@ -195,6 +196,7 @@ So `aosp_*` products need a prebuilt kernel and need the kernel source's `Makefi
 
 - **This project's folders are named by machine, not by maker** (since 2026-12-15; until then `device/local`, `device/xiaomi` and `device/lenovo`, the names that commits and the plans in `docs/superpowers/` of before that day use): `device/vm` (the VM's car device and its PC product, `products/aosp_vm_x86_64.mk`), `device/x86_64_pc` (the notebook), `device/arm64_tablet` (the tablet; its Lenovo files keep the maker's name, `vendor/lenovo/J606L`, which `extract-files.py` and `OWN_DEVICE_VENDOR` in `env.sh` name), and `device/shared` (what several machines' products use: `products/` with `aosp_car.mk`, `aosp_in_lineage_tree.mk`, `BoardConfigLocalApps.mk` and the overlays in `rro/`; `apps/google`, microG and Google Maps). The "Local" in `BoardConfigLocalApps.mk`, `CarServiceOverlayLocal`, `CarLauncherMapOverlayLocal`, `local-google-apps.xml` and the package `com.android.car.carlauncher.rro.localmap` is from `device/local` and stays: module and package names are installed paths and identities on the devices.
 - **Notebook** (`device/x86_64_pc/tm1709/`): a thin layer over `device/virt/virtio_x86_64` (its `device.mk` and `BoardConfig.mk` include the virtio ones). `androidboot.hardware` stays `virtio`; only the fstab is replaced.
+- **Other Intel PCs** (`device/x86_64_pc/intel_pc/`): not a device, a kernel fragment, a module list and firmware that the notebook's device includes, so that one image serves both. A module that is not in `BOARD_VENDOR_KERNEL_MODULES_LOAD` is never loaded, hardware or not.
 - **Car variants** (`device/vm/virtio_x86_64_car/`, `device/x86_64_pc/tm1709_car/`, `device/arm64_tablet/J606L_car/`): a product makefile and a `BoardConfig.mk` that includes the base device's. Separate devices so that the output goes to its own `out/target/product/<device>/`.
 - **Tablet** (`device/arm64_tablet/J606L/`): a full LineageOS device folder with Lenovo's vendor files (`vendor/lenovo/J606L`, extracted from the firmware) and its own kernel (`kernel/lenovo/sm6115`, in the manifest).
 - **Product makefiles are read parent first, and inherited files in alphabetical order of their paths.** A variable that inherited files test must be set before the inherit line (`PRODUCT_IS_AUTOMOTIVE := true` as the first line; `TARGET_HEALTH_HAL`, `SYSTEM_OPTIMIZE_JAVA`, `DEVICE_PACKAGE_OVERLAYS`), and whatever those files assign with `:=` cannot be overridden afterwards. Of two `PRODUCT_COPY_FILES` entries for one path the first wins.

@@ -15,7 +15,7 @@ scripts left there are the old ones: use and change the ones here.
 ```bash
 scripts/check.sh             # syntax of every script, and the tests that need only this repository (seconds)
 scripts/check.sh --tree      # + tests that read the source tree or Lenovo's firmware, or start the build container (2 minutes)
-scripts/check.sh --images    # + tests that read the build output of the tablet's two products
+scripts/check.sh --images    # + tests that read the build output (the notebook's car product, the tablet's two)
 scripts/check.sh --all       # all three
 ```
 
@@ -53,6 +53,13 @@ probe's output and were not run again.
 - A camera that is opened switches its light on: no camera test on the notebook without asking.
 - The tablet's serial number goes in through `TAB_SERIAL` and is masked in what the scripts
   write. Do not write it into a script.
+
+## The x86_64 PC image (`tests/image/`)
+
+| File | Needs | What it does |
+|---|---|---|
+| `test-card-write.sh` | `sfdisk` | In `check.sh`: which disks `card-write.sh` takes and refuses (USB, SATA, NVMe; mounted or in use otherwise, too large, 4096-byte sectors), against a stand-in `lsblk`, and what it makes in a file. Writes to no disk |
+| `test-intel-pc-image.py [PRODUCT_OUT]` | the build output of `tm1709_car`, `modinfo` | In `check.sh --images`: for 39 network chips and GPUs of Intel NUCs, that a module of the image claims the chip, is loaded, and finds its firmware; and that GRUB's pattern for the GPUs that need the older Vulkan driver fits the kernel's list |
 
 ## The notebook and its test VM (`tests/notebook/`)
 

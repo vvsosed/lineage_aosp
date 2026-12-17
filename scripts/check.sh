@@ -93,6 +93,8 @@ run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first
 run "build-kernel.sh compiles a patched kernel source"  tests/settings/test-kernel-patches.sh
 run "text-to-speech engine: its files reach the tree"  tests/notebook/speech/test-install-speech.sh
 run "speech-files.sh takes only a complete set"         tests/notebook/speech/test-speech-files.sh
+if command -v sfdisk > /dev/null; then run "card-write.sh: which disks it takes" tests/image/test-card-write.sh
+else skip "card-write.sh: which disks it takes" "no sfdisk"; fi
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then
@@ -118,6 +120,9 @@ if [[ -n "$images" ]]; then
     if [[ -n "$AOSP_SRC" && -f "$AOSP_OUT/target/product/tm1709_car/vendor_dlkm/lib/modules/rtw88_pci.ko" ]] && command -v objdump > /dev/null; then
         run "notebook image: Wi-Fi closed before the chip sleeps" tests/notebook/wifi/test-shutdown-module.sh
     else skip "notebook image: Wi-Fi module" "needs AOSP_ROOT, the build output of tm1709_car and objdump"; fi
+    if [[ -n "$AOSP_SRC" && -d "$AOSP_OUT/target/product/tm1709_car/vendor_dlkm/lib/modules" ]] && command -v modinfo > /dev/null; then
+        run "x86_64 PC image: drivers and firmware of the Intel NUCs" python3 -I tests/image/test-intel-pc-image.py
+    else skip "x86_64 PC image: drivers of the Intel NUCs" "needs AOSP_ROOT, the build output of tm1709_car and modinfo"; fi
     tab="$AOSP_OUT/target/product/J606L" car="$AOSP_OUT/target/product/J606L_car"
     if [[ -f "$tab/vendor.img" ]]; then
         for t in test-build-outputs.sh test-display-patch.sh test-resource-default.sh test-qos-to-driver.sh \

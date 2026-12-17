@@ -8,7 +8,7 @@ The LineageOS tree (`external/linux-firmware-mainline`) already carries the Wi-F
 | `rtl_bt/rtl8821c_config.bin` | Bluetooth (btusb, RTL8821C) | `linux-firmware-realtek` |
 | `i915/kbl_dmc_ver1_04.bin` | Intel UHD 620 display power management | `linux-firmware-intel` |
 
-Copy them from the build PC's `/usr/lib/firmware` with:
+(The image also serves other Intel PCs; their files are in `../../intel_pc/firmware`.) Copy them from the build PC's `/usr/lib/firmware` with:
 
 ```bash
 scripts/notebook-firmware.sh

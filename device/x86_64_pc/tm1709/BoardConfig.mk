@@ -24,10 +24,12 @@ TARGET_RECOVERY_FSTAB := $(TM1709_PATH)/configs/fstab/fstab.tm1709
 TARGET_GRUB_BOOT_CONFIGS := $(filter-out device/virt/virtio_x86_64/bootmgr/grub/grub-boot.cfg,$(TARGET_GRUB_BOOT_CONFIGS))
 TARGET_GRUB_BOOT_CONFIGS += $(TM1709_PATH)/bootmgr/grub/grub-boot.cfg
 
-# Kernel: notebook drivers, with SATA for an SSD in the internal M.2 slot; NVMe is
-# deliberately left out
+# Kernel: notebook drivers, with SATA for an SSD in the internal M.2 slot
 TARGET_KERNEL_CONFIG_EXT += \
     $(TM1709_PATH)/configs/kernel/tm1709.config
+
+# The drivers of other Intel PCs, NVMe among them: the same image also starts an Intel NUC
+include device/x86_64_pc/intel_pc/BoardConfigIntelPc.mk
 
 # Wi-Fi driver (pulls in rtw88_8821c, rtw88_pci, rtw88_core and mac80211)
 BOARD_VENDOR_KERNEL_MODULES_LOAD += \
