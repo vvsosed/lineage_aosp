@@ -34,7 +34,11 @@ import sys
 import time
 import zipfile
 
-AOSP_OUT = os.environ.get("AOSP_OUT", os.path.expanduser("~/aosp/out"))
+sys.dont_write_bytecode = True      # no __pycache__ in scripts/
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # for python3 -I too
+from env_settings import setting  # noqa: E402
+
+AOSP_OUT = setting("AOSP_OUT")
 DEVICE_COPY = "/data/ota_package/update.zip"
 PUSH_COPY = "/data/local/tmp/update.zip"
 

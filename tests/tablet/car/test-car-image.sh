@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # The build output of lineage_J606L_car (reads only). On the host:
-#   test-car-image.sh [OUT]      OUT: ~/aosp/out/target/product/J606L_car
-# Compares the vendor partition with the tablet's build (~/aosp/out/target/product/J606L): the
+#   test-car-image.sh [OUT]      OUT: $AOSP_OUT/target/product/J606L_car
+# Compares the vendor partition with the tablet's build ($AOSP_OUT/target/product/J606L): the
 # car image must have every vendor file the tablet has, but the tablet's feature list.
 # One ok/FAIL line per check; exit code = failures.
 set -uo pipefail
-O="${1:-$HOME/aosp/out/target/product/J606L_car}"
-TAB="${TAB_OUT:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+O="${1:-$AOSP_OUT/target/product/J606L_car}"
+TAB="${TAB_OUT:-$AOSP_OUT/target/product/J606L}"
 fail=0
 ok()  { echo "ok    $*"; }
 bad() { echo "FAIL  $*"; fail=$((fail + 1)); }
@@ -74,7 +75,7 @@ python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); sys.exit(0 if
 # The car's alert dialog in landscape with the custom panel below the message, not over it (the
 # "Always allow" checkbox of the USB debugging dialog): this product's static framework overlay
 # replaces AOSP's layout-car/car_alert_dialog.xml and comes after AOSP's car overlay (priority).
-HOSTBIN="${AOSP_OUT:-$HOME/aosp/out}/host/linux-x86/bin"
+HOSTBIN="$AOSP_OUT/host/linux-x86/bin"
 AAPT2="${AAPT2:-$HOSTBIN/aapt2}" IDMAP2="${IDMAP2:-$HOSTBIN/idmap2}"
 rro="$O/product/overlay/J606LCarFrameworksOverlay.apk"
 there product/overlay/J606LCarFrameworksOverlay.apk
@@ -133,7 +134,7 @@ grep -q -E '^ro\.system\.build\.fingerprint=Lenovo/lineage_J606L_car/J606L:' "$O
 # LaunchParamsController$LaunchParamsModifier, which the car's CarLaunchParamsModifier inherits,
 # into an abstract one: the system server died at its first activity start (boot loop of the
 # first install, 2026-12-01).
-dexdump=~/aosp/out/host/linux-x86/bin/dexdump; dx="$(mktemp -d)"
+dexdump=$AOSP_OUT/host/linux-x86/bin/dexdump; dx="$(mktemp -d)"
 python3 -I -c 'import sys,zipfile; z=zipfile.ZipFile(sys.argv[1]); [z.extract(n,sys.argv[2]) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex")]' "$O/system/framework/services.jar" "$dx" 2>/dev/null
 acc="$(for d in "$dx"/*.dex; do "$dexdump" -d "$d" 2>/dev/null | awk "/Class descriptor  : 'Lcom\/android\/server\/wm\/LaunchParamsController\\\$LaunchParamsModifier;'/{p=1} p&&/name.*'flushLog'/{getline; getline; print; exit}"; done)"
 rm -rf "$dx"
@@ -175,7 +176,7 @@ else bad "effprops.py failed"; fi
 # product does not inherit), the Lenovo pen's input file, turned with the display (checked above), and
 # the amplifier library of 2026-12-01 (speaker arrangement at every start) until the tablet product
 # is built with it too.
-OBJCOPY="$(ls -d /media/SosedData2/aosp/lineage-24.0/prebuilts/clang/host/linux-x86/clang-r*/bin/llvm-objcopy 2>/dev/null | tail -1)"
+OBJCOPY="$(ls -d "$AOSP_SRC"/prebuilts/clang/host/linux-x86/clang-r*/bin/llvm-objcopy 2>/dev/null | tail -1)"
 if [[ -d "$TAB/vendor" && -x "$OBJCOPY" ]]; then
     res="$(python3 -I "$here/vendorcmp.py" "$TAB" "$O" "$OBJCOPY" 2>&1 \
            | grep -v -x -e 'missing: etc/permissions/tablet_core_hardware.xml' -e 'missing: etc/permissions/handheld_core_hardware.xml' \

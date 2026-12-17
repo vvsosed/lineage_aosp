@@ -20,7 +20,8 @@ gcc -std=gnu11 -Wall -Wno-unused-function -I"$here/amp-test/stub" -I"$w" "-DSND_
 # USECASE_AUDIO_SPKR_CALIB_TX; ours defaults to 25, so the platform file must say 39, the
 # kernel's "Primary TDM0 TX_Hostless" (hw:x,39, fed by PRI_TDM_TX_0).
 dev="$(dirname "$(dirname "$src")")"
-k="${KERNEL_AUDIO:-/media/SosedData2/aosp/lineage-24.0/kernel/lenovo/sm6115/techpack/audio/asoc}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+k="${KERNEL_AUDIO:-$AOSP_SRC/kernel/lenovo/sm6115/techpack/audio/asoc}"
 xml="$dev/configs/audio/audio_platform_info_intcodec.xml"
 ids="$(sed -n '/<pcm_ids>/,/<\/pcm_ids>/p' "$xml" | grep -c '<usecase name="USECASE_AUDIO_SPKR_CALIB_TX" type="in" id="39" */>')"
 [[ "$ids" == 1 ]] || { echo "FAIL $xml: USECASE_AUDIO_SPKR_CALIB_TX type in id 39 listed $ids time(s) in <pcm_ids>, want 1"; fails=$((fails+1)); }

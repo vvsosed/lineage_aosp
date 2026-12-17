@@ -8,7 +8,8 @@ set -uo pipefail
 exec < /dev/null   # adb hands its standard input to the device
 S="${TAB_SERIAL:?set TAB_SERIAL}"
 LOG="${1:?usage: flash-slot-a.sh LOG [OUT]}"
-O="${2:-$HOME/aosp/out/target/product/J606L}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+O="${2:-$AOSP_OUT/target/product/J606L}"
 PARTS=(boot dtbo vbmeta vbmeta_system recovery system system_ext product vendor)
 {
     for p in "${PARTS[@]}"; do [[ -f "$O/$p.img" ]] || { echo "missing $O/$p.img: nothing written"; exit 1; }; done

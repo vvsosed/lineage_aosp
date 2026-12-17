@@ -2,7 +2,8 @@
 # Tests for device/arm64_tablet/J606L/stock-dtb.py, with the host's dtc as the judge.
 set -u
 repo="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
-img=$HOME/aosp/tab/S320435/images
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+img=$AOSP_TAB/S320435/images
 t="$(mktemp -d)"
 tool=(python3 -I "$repo/device/arm64_tablet/J606L/stock-dtb.py")
 fails=0

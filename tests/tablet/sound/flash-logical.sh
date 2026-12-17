@@ -3,7 +3,8 @@
 # then restart. The serial is masked in the log.  TAB_SERIAL=... flash-logical.sh LOG PART...
 set -euo pipefail
 exec </dev/null
-S="${TAB_SERIAL:?}"; O="$HOME/aosp/out/target/product/J606L"; log="$1"; shift
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+S="${TAB_SERIAL:?}"; O="$AOSP_OUT/target/product/J606L"; log="$1"; shift
 allowed=" vbmeta_system system system_ext product vendor "
 for p in "$@"; do [[ "$allowed" == *" $p "* ]] || { echo "refused: $p"; exit 1; }; done
 {

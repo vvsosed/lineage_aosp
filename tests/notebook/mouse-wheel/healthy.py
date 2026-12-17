@@ -3,10 +3,12 @@ time in a Google Maps whose renderer is healthy (in the VM the first photo card 
 kills the host renderer's context of the app: see qemu.out)."""
 import os, sys, time
 sys.path.insert(0, ".")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../scripts"))
+from env_settings import setting  # noqa: E402
 import stucktest as s
 import realtest as r
 z = s.z
-Q = os.path.expanduser("~/aosp/vm-wheel/qemu.out")
+Q = os.path.join(setting("AOSP_WORK"), "vm-wheel/qemu.out")
 errs = lambda: open(Q, errors="replace").read().count("Illegal command buffer")
 ON = "su 0 setprop debug.wheel_zoom.packages com.google.android.apps.maps"
 

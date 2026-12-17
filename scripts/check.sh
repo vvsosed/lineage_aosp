@@ -87,10 +87,13 @@ run "microg.mk in a stand-in tree"                     "$T/apps/test-microg-mk.s
 if command -v gcc > /dev/null; then run "amplifier library against stand-ins" "$T/port/test-amplifier.sh"
 else skip "amplifier library against stand-ins" "no gcc"; fi
 run "collect-hw.sh against stand-ins"                  tests/hardware/test-collect-hw.sh
+run "local.env and the folders of a PC"                tests/settings/test-settings.sh
+run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first-sync.sh
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then
-    if [[ -f "$AOSP_SRC/frameworks/native/services/sensorservice/SensorAxesTurn.h" ]]; then
+    if [[ -z "$AOSP_SRC" ]]; then skip "sensor axes turn" "AOSP_ROOT is not set (local.env.example)"
+    elif [[ -f "$AOSP_SRC/frameworks/native/services/sensorservice/SensorAxesTurn.h" ]]; then
         run "sensor axes turn (the header in the source tree)" "$T/car/axes/axes-test.sh"
     else skip "sensor axes turn" "no SensorAxesTurn.h in $AOSP_SRC: patch frameworks/native/0001 not applied"; fi
     if [[ -d "$AOSP_TAB/S320435/images" ]] && command -v dtc > /dev/null; then run "stock-dtb.py" "$T/port/test-stock-dtb.sh"
@@ -98,7 +101,8 @@ if [[ -n "$tree" ]]; then
     fw="${TAB_FIRMWARE_ZIP:-$(dirname "$repo")/lenovo-tab/firmware/TB-J606L_S320435_250303_ROW.zip}"
     if [[ -f "$fw" ]]; then run "tab-firmware.sh refusals" "$T/port/test-tab-firmware.sh"
     else skip "tab-firmware.sh refusals" "no firmware zip: set TAB_FIRMWARE_ZIP"; fi
-    if docker image inspect "$AOSP_IMAGE" > /dev/null 2>&1; then
+    if [[ -z "$AOSP_SRC" ]]; then skip "container tests (3)" "AOSP_ROOT is not set (local.env.example)"
+    elif docker image inspect "$AOSP_IMAGE" > /dev/null 2>&1; then
         run "build switches reach the container"       "$T/port/test-permissive-switch.sh"
         run "install_project_apps (in the container)"  scripts/container.sh bash "$repo/$T/apps/test-install-project-apps.sh"
         run "configuration of lineage_J606L_car and lineage_J606L" "$T/car/test-car-config.sh"
@@ -119,9 +123,9 @@ if [[ -n "$images" ]]; then
     else skip "tablet image tests (11)" "no build output in $tab"; fi
     if [[ -f "$car/vendor.img" && -f "$tab/vendor.img" ]]; then run "car image (71 checks)" "$T/car/test-car-image.sh"
     else skip "car image" "needs the build output of J606L_car and J606L"; fi
-    if [[ -f "$AOSP_OUT/host/linux-x86/framework/apksigner.jar" ]]; then
+    if [[ -n "$AOSP_SRC" && -f "$AOSP_OUT/host/linux-x86/framework/apksigner.jar" ]]; then
         run "tab-apps.sh with the real apksigner and a forged APK" "$T/apps/test-tab-apps-real-signers.sh"
-    else skip "tab-apps.sh with the real apksigner" "no apksigner.jar in the build output"; fi
+    else skip "tab-apps.sh with the real apksigner" "needs AOSP_ROOT (local.env.example) and apksigner.jar in the build output"; fi
 fi
 
 echo "failures: $fails"

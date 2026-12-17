@@ -102,6 +102,15 @@ notebook's address or `localhost`.
 | `wifi/wifi-mon.sh`, `wifi-deep-off.sh`, `wifi-recover.sh` | on the notebook, as root, detached | The driver's complaints into a file; deep power saving off; Wi-Fi brought back (restarts the notebook if that fails) |
 | `wifi/soak-wait.py`, `wifi-cycle.py` | notebook | Waits for the end of a Wi-Fi soak; bursts of traffic with idle gaps |
 
+## Settings (`tests/settings/`)
+
+| File | Needs | What it does |
+|---|---|---|
+| `test-settings.sh` | nothing (run by `scripts/check.sh`) | `local.env`, `scripts/env.sh`, `scripts/env_settings.py`, and what `container.sh` mounts and passes on, in a copy of `scripts/` with a stand-in `docker`: a fresh clone stops with a reason before anything is written, the ways people write such a file, the environment wins, Python gets the same values. Fails when a script or test names a folder of one PC |
+| `test-first-sync.sh` | nothing (run by `scripts/check.sh`) | `scripts/sync.sh` in an empty folder, and after an interrupted download, with stand-in `repo`, `ccache` and `git-lfs` |
+
+A test that needs the source tree or the build output sources `scripts/env.sh` for `AOSP_SRC`, `AOSP_OUT` and `AOSP_WORK`, and calls `require_source` for the tree.
+
 ## Hardware inventory (`tests/hardware/`)
 
 | File | Needs | What it does |
@@ -120,7 +129,7 @@ notebook's address or `localhost`.
 | `port/test-amplifier.sh` | repo, `gcc` (the kernel source for one check) | The amplifier library compiled against stand-ins (`amp-test/`): speaker feedback, the speakers' arrangement sent at every start |
 | `apps/test-tab-apps.sh`, `apps/test-microg-mk.sh` | repo, `make` | `tab-apps.sh` against stand-ins; `microg.mk` in a stand-in tree |
 | `car/axes/axes-test.sh` | tree, `g++` | The sensor service's axis turn (`SensorAxesTurn.h` of patch `frameworks/native/0001`), 27 checks |
-| `port/test-stock-dtb.sh` | `~/aosp/tab`, `dtc` | `stock-dtb.py` against Lenovo's device trees |
+| `port/test-stock-dtb.sh` | `~/aosp/tab` (`AOSP_TAB`), `dtc` | `stock-dtb.py` against Lenovo's device trees |
 | `port/test-tab-firmware.sh` | Lenovo's firmware zip (`TAB_FIRMWARE_ZIP`) | Refusals of `tab-firmware.sh` |
 | `port/test-permissive-switch.sh` | container | The tablet's build switches reach the container |
 | `apps/test-install-project-apps.sh` | container (`unzip`): `scripts/container.sh bash $PWD/tests/tablet/apps/test-install-project-apps.sh` | `install_project_apps` unpacks microG's libraries for both architectures |

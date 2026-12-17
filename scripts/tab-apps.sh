@@ -5,7 +5,7 @@
 #   scripts/tab-apps.sh [--dry-run]     the one adb device whose ro.product.device is J606L
 #   TAB_SERIAL=... scripts/tab-apps.sh
 #
-# The files are in $TAB_APPS/<app>/ (default ~/aosp/apps), each folder with a SHA256SUMS; never
+# The files are in $TAB_APPS/<app>/ (default $AOSP_WORK/apps), each folder with a SHA256SUMS; never
 # in git. Per app the newest *.apk by version sort is taken, and it is installed only when its
 # checksum is in SHA256SUMS, its package is the app's, and one of its signing certificates has the
 # SHA-256 pinned below (the maker's: Maps and YouTube come from a mirror). An app whose installed
@@ -15,17 +15,18 @@
 set -uo pipefail
 exec < /dev/null   # adb passes its standard input to the device
 
-ADB="${ADB:-adb}"
-TAB_APPS="${TAB_APPS:-$HOME/aosp/apps}"
-APKSIGNER_JAR="${APKSIGNER_JAR:-$HOME/aosp/out/host/linux-x86/framework/apksigner.jar}"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$here/env.sh"
+ADB="${ADB:-adb}"
+TAB_APPS="${TAB_APPS:-$AOSP_WORK/apps}"
+APKSIGNER_JAR="${APKSIGNER_JAR:-$AOSP_OUT/host/linux-x86/framework/apksigner.jar}"
 # The verified signers of an APK, "<scheme> <sha256>" per line (scripts/apk-signers.java, which
 # says why apksigner's printed text is not used). APK_SIGNERS replaces it in the tests.
 apk_signers() {
     if [[ -n "${APK_SIGNERS:-}" ]]; then "$APK_SIGNERS" "$1"
     else java -cp "$APKSIGNER_JAR" "$here/apk-signers.java" "$1"; fi
 }
-AAPT2="${AAPT2:-$HOME/aosp/out/host/linux-x86/bin/aapt2}"
+AAPT2="${AAPT2:-$AOSP_OUT/host/linux-x86/bin/aapt2}"
 die() { echo "ERROR: $*" >&2; exit 100; }
 
 dry=0

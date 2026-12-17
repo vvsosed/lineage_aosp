@@ -2,7 +2,7 @@
 # Final review item 4: device/arm64_tablet/J606L/microg.mk read by GNU make in a stand-in tree.
 # With device/shared/apps/google/Android.bp present: both microG modules and the arm64 libraries
 # beside the APK. Without it (install_project_apps found not all three APK files): make stops
-# with an error naming ~/aosp/apps, instead of a tablet image without microG, which would
+# with an error naming $AOSP_WORK/apps, instead of a tablet image without microG, which would
 # break Maps and YouTube on the tablet after a flash.
 set -u
 project="${1:-$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)}"

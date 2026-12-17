@@ -11,7 +11,7 @@ set -uo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 project="$(git -C "$(dirname "${BASH_SOURCE[0]}")" rev-parse --show-toplevel)"
 # The work folder must be one the build container sees at the same path: below ~/aosp/logs.
-L="${TAB_CAR_LOGS:-${AOSP_WORK:-$HOME/aosp}/logs/tab-car-config}"
+L="${TAB_CAR_LOGS:-$("$project/scripts/env_settings.py" AOSP_WORK)/logs/tab-car-config}"
 W="$L/work"; rm -rf "$W"; mkdir -p "$W"
 fail=0
 ok()  { echo "ok    $*"; }

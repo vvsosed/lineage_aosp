@@ -10,11 +10,11 @@ A project is reset only if its object store holds no finished pack and no loose 
 so no completed download is ever removed. Leftover `tmp_pack_*` files of interrupted
 downloads are removed everywhere; git never resumes them.
 
-    scripts/reset-unfetched.py --src TREE --list FILE          dry run: only report
-    scripts/reset-unfetched.py --src TREE --list FILE --apply  remove
+    scripts/reset-unfetched.py --list FILE [--src TREE]          dry run: only report
+    scripts/reset-unfetched.py --list FILE [--src TREE] --apply  remove
 
-FILE is the output of `repo list` ("path : name" per line). Refuses to apply while a
-download is active (a process is working inside .repo).
+FILE is the output of `repo list` ("path : name" per line). TREE is $AOSP_SRC (scripts/env.sh)
+unless given. Refuses to apply while a download is active (a process is working inside .repo).
 """
 import argparse
 import glob
@@ -22,6 +22,9 @@ import os
 import shutil
 import sys
 
+sys.dont_write_bytecode = True      # no __pycache__ in scripts/
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # for python3 -I too
+from env_settings import setting  # noqa: E402
 
 def has_objects(objdir):
     objects = os.path.join(objdir, "objects")
@@ -62,10 +65,11 @@ def tree_bytes(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--src", required=True, help="source tree (the directory that contains .repo)")
+    ap.add_argument("--src", help="source tree (the directory that contains .repo); default: $AOSP_SRC")
     ap.add_argument("--list", required=True, help="output of `repo list`")
     ap.add_argument("--apply", action="store_true", help="remove; without it only report")
     args = ap.parse_args()
+    args.src = args.src or setting("AOSP_SRC")
 
     repo_dir = os.path.join(args.src, ".repo")
     if not os.path.isdir(repo_dir):

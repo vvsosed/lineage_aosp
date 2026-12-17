@@ -31,8 +31,9 @@ proof of a good boot. For each boot this script reports:
     compared as the system uses them (from memory); the rest are read from the disk.
 
 The lists of hashes are made from out/target/product/<device> of the device that the
-notebook reports, and kept in ~/aosp/logs/notebook-check/. The report, the kernel log and
-the crash log of every boot go to ~/aosp/logs/notebook-check-DATE-TIME/.
+notebook reports, and kept in $AOSP_WORK/logs/notebook-check/. The report, the kernel log and
+the crash log of every boot go to $AOSP_WORK/logs/notebook-check-DATE-TIME/ (AOSP_WORK: ~/aosp,
+or what local.env says).
 
 With --restarts the script restarts the notebook itself (adb reboot). It stops when the
 notebook does not come back to the network within ten minutes.
@@ -50,8 +51,12 @@ import tempfile
 import time
 import zipfile
 
-WORK = os.environ.get("AOSP_WORK", os.path.expanduser("~/aosp"))
-OUT = os.environ.get("AOSP_OUT", os.path.join(WORK, "out"))
+sys.dont_write_bytecode = True      # no __pycache__ in scripts/
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))     # for python3 -I too
+from env_settings import setting  # noqa: E402
+
+WORK = setting("AOSP_WORK")
+OUT = setting("AOSP_OUT")
 PARTITIONS = ("system", "system_ext", "product", "vendor")
 KERNEL_ERRORS = re.compile(
     r"I/O error|critical (medium|target) error|EXT4-fs error|erofs: .*(error|corrupt)"

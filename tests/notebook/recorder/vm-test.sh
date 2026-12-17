@@ -6,7 +6,8 @@
 #   vm-test.sh OUTDIR [APK|noinstall]
 set -u
 OUT="${1:?output directory}"; mkdir -p "$OUT"
-APK="${2:-$HOME/aosp/out/target/product/tm1709_car/product/app/Recorder/Recorder.apk}"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+APK="${2:-$AOSP_OUT/target/product/tm1709_car/product/app/Recorder/Recorder.apk}"
 S=localhost:5555
 P=org.lineageos.recorder
 a() { adb -s "$S" shell "$@"; }

@@ -12,7 +12,11 @@ import os
 import subprocess
 import sys
 
-out = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/aosp/out/target/product/J606L")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../scripts"))
+from env_settings import setting  # noqa: E402
+
+out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(setting("AOSP_OUT"), "target/product/J606L")
 llndk = {l.strip() for l in open(os.path.join(out, "system/etc/llndk.libraries.txt")) if l.strip()}
 roots = [os.path.join(out, p) for p in ("vendor", "odm")]
 

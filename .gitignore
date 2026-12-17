@@ -3,3 +3,6 @@ __pycache__/
 
 # Built by tests/build-dex.sh from the .java files beside them.
 tests/**/*.dex
+
+# The folders of this PC (template: local.env.example).
+/local.env
