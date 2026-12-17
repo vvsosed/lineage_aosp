@@ -11,10 +11,10 @@ notebook ran from until 2026-11-17 did, see README.md), and Android then runs wi
 damaged copy of a file in memory until the next boot. So a boot that completes is not
 proof of a good boot. For each boot this script reports:
 
-  - where the system disk is: on the internal SATA controller (the SSD in the M.2 slot)
-    or on USB
-  - the other internal SATA disk (the notebook's hard disk) and where Android has mounted
-    it for the Files app (images built before 2026-11-19 detached it at every boot with
+  - where the system disk is: on the internal SATA controller (the SSD in the M.2 slot),
+    an NVMe disk (an Intel NUC) or on USB
+  - the other internal disks (the notebook's SATA hard disk) and where Android has mounted
+    them for the Files app; NVMe disks are never mounted (images built before 2026-11-19 detached it at every boot with
     tm1709-diskguard instead, and print that service's line)
   - I/O and file system errors in the kernel log; with the system disk on USB also every
     USB device that was reset or unplugged
@@ -72,20 +72,21 @@ WIFI_FAULT_LIMIT = 10
 # An "application not responding" entry of Android's event log: process name and reason
 NOT_RESPONDING = re.compile(r"am_anr\s*: \[\d+,\d+,([^,]+),\d+,(.*)\]\s*$")
 BOOT_TIMEOUT = 600
-# Prints the disk that holds the system: its name, "usb", "sata" or "other", and its model.
+# Prints the disk that holds the system: its name, "usb", "sata", "nvme" or "other", and its
+# model.
 SYSTEM_DISK = r"""
 dev=$(readlink -f /dev/block/by-name/super); sys=$(readlink -f /sys/class/block/${dev##*/})
 sys=${sys%/*}
-case $sys in */usb[0-9]*/*) how=usb ;; */ata[0-9]*/host*) how=sata ;; *) how=other ;; esac
+case $sys in */usb[0-9]*/*) how=usb ;; */ata[0-9]*/host*) how=sata ;; */nvme/nvme*) how=nvme ;; *) how=other ;; esac
 echo "${sys##*/} $how $(cat $sys/device/model 2>/dev/null)"
 """
-# One line per SATA disk: NAME|MODEL|where vold has mounted its partitions (mount point,
+# One line per SATA or NVMe disk: NAME|MODEL|where vold has mounted its partitions (mount point,
 # file system, "rw" or "ro"; vold's device for partition 8:1 is /dev/block/vold/public:8,1).
-SATA_DISKS = r"""
-for d in /sys/block/sd*; do
-    case $(readlink -f $d) in */ata[0-9]*/host*) ;; *) continue ;; esac
+INTERNAL_DISKS = r"""
+for d in /sys/block/sd* /sys/block/nvme*; do
+    case $(readlink -f $d) in */ata[0-9]*/host*|*/nvme/nvme*) ;; *) continue ;; esac
     n=${d##*/}; m=""
-    for p in $d/$n[0-9]*; do
+    for p in $d/$n[0-9p]*; do
         [ -e $p/dev ] || continue
         line=$(grep "^/dev/block/vold/public:$(tr : , < $p/dev) " /proc/mounts | head -1)
         [ -n "$line" ] && m="$m $(echo "$line" | cut -d' ' -f2,3) $(echo "$line" | cut -d' ' -f4 | cut -d, -f1);"
@@ -234,9 +235,10 @@ def check_boot(nb, outdir, say):
             "rebuild changed will be reported as damaged")
 
     disk, how, model = (nb.sh(SYSTEM_DISK).strip().split(None, 2) + ["?", "other", ""])[:3]
-    where = {"usb": "on USB", "sata": "on the internal SATA controller"}.get(how, "not on USB or SATA")
+    where = {"usb": "on USB", "sata": "on the internal SATA controller",
+             "nvme": "an internal NVMe disk"}.get(how, "not on USB, SATA or NVMe")
     say(f"system disk: {disk}, {where}" + (f" ({model.strip()})" if model.strip() else ""))
-    for line in nb.sh(SATA_DISKS).splitlines():
+    for line in nb.sh(INTERNAL_DISKS).splitlines():
         name, _, rest = line.partition("|")
         model, _, mounts = rest.partition("|")
         if name.strip() and name.strip() != disk:
@@ -252,13 +254,13 @@ def check_boot(nb, outdir, say):
         f.write(dmesg)
     usb_events = [line for line in dmesg.splitlines() if USB_EVENTS.search(line)]
     errors = [line for line in dmesg.splitlines() if KERNEL_ERRORS.search(line)]
-    if how != "sata":
+    if how not in ("sata", "nvme"):
         errors = [line for line in dmesg.splitlines()
                   if KERNEL_ERRORS.search(line) or USB_EVENTS.search(line)]
     say(f"kernel log: {len(errors)} I/O or file system error lines")
     for line in errors[:5]:
         say("    " + line[:160])
-    if how == "sata" and usb_events:
+    if how in ("sata", "nvme") and usb_events:
         say(f"USB devices reset or unplugged since boot (not counted, the system disk is "
             f"not on USB): {len(usb_events)}")
         for line in usb_events[:5]:

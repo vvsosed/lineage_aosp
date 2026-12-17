@@ -210,3 +210,6 @@ PRODUCT_PACKAGES += \
     linux_firmware_r8168 \
     tm1709_firmware_bluetooth \
     tm1709_firmware_i915
+
+# Firmware for other Intel PCs, the Intel NUCs: this image is theirs too
+$(call inherit-product, device/x86_64_pc/intel_pc/intel_pc.mk)

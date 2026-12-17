@@ -1,0 +1,36 @@
+Subject: [PATCH] vold: internal disks only where the boot loader allows it
+
+Applies to system/vold of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), next to 0001 and 0002.
+
+The notebook's fstab has a line for its internal SATA hard disk ("voldmanaged=sata:auto"),
+which vold checks and mounts at every start, to read and to write, for the Files app. Since
+2026-12-17 the same image is for other Intel PCs too. There an internal SATA disk is likely
+to hold another system: e2fsck -y would repair it, a journal would be replayed, and the file
+system of a system that only sleeps (hibernated) could be damaged.
+
+With this patch vold leaves an fstab line with the label "sata" out, unless the kernel command
+line has androidboot.internal_disks=1. GRUB adds that only on the notebook, which it knows by
+its SMBIOS product name (device/x86_64_pc/tm1709/bootmgr/grub/grub-boot.cfg). On another PC the
+owner can add it in GRUB's editor.
+
+No other product is affected: none has a line with that label.
+
+diff --git a/main.cpp b/main.cpp
+index 8956cd5..a439268 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -282,6 +282,13 @@ static int process_config(VolumeManager* vm, VoldConfigs* configs) {
+                 mntopts = entry.fs_options;
+             }
+             std::string nickname(entry.label);
++            // "voldmanaged=sata": disks inside the computer. One image serves several PCs, and on
++            // most of them such a disk belongs to another system.
++            if (nickname == "sata" &&
++                !android::base::GetBoolProperty("ro.boot.internal_disks", false)) {
++                LOG(INFO) << "Leaving internal disks alone (no androidboot.internal_disks=1)";
++                continue;
++            }
+             int partnum = entry.partnum;
+             int flags = 0;
+ 

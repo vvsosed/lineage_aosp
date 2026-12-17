@@ -20,9 +20,14 @@
 #                  are not attached. In GRUB choose the first entry within 10 seconds,
 #                  because the image's default entry is for the notebook's Intel GPU.
 #   --sata         with --card: attach FILE as an internal SATA disk instead (as an SSD in
-#                  the notebook's M.2 slot). A second SATA disk, to stand for the
+#                  the notebook's M.2 slot); the VM then also says that it is that notebook,
+#                  whose internal disks Android mounts. A second SATA disk, to stand for the
 #                  notebook's hard disk, goes behind "--":
 #                  -- -drive if=none,id=hdd,format=raw,file=F -device ide-hd,bus=ide.1,drive=hdd
+#   --nvme         with --card: attach FILE as an internal NVMe disk instead (as in an Intel NUC;
+#                  internal SATA disks are then another system's, and left alone)
+#   --net MODEL    network card: virtio (default), or e1000e or igb, Intel's of the NUCs (QEMU
+#                  has no I225/I226)
 #
 # Environment: VM_CPUS (default 6), VM_MEM (default 6G),
 #              VM_RES (default 1280x800): Android's screen size, WIDTHxHEIGHT
@@ -39,7 +44,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$here/scripts/env.sh"
 
-display=sdl gl=1 headless=0 serial_log=0 card="" sata=0
+display=sdl gl=1 headless=0 serial_log=0 card="" sata=0 nvme=0 net=virtio
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --sdl) display=sdl ;;
@@ -49,14 +54,22 @@ while [[ $# -gt 0 ]]; do
         --serial-log) serial_log=1 ;;
         --card) [[ $# -ge 2 ]] || die "--card needs an image file"; card="$2"; shift ;;
         --sata) sata=1 ;;
+        --nvme) nvme=1 ;;
+        --net) [[ $# -ge 2 ]] || die "--net needs a model"; net="$2"; shift ;;
         --) shift; break ;;
-        -h|--help) sed -n '2,37p' "${BASH_SOURCE[0]}"; exit 0 ;;
+        -h|--help) sed -n '2,42p' "${BASH_SOURCE[0]}"; exit 0 ;;
         *) die "unknown option: $1" ;;
     esac
     shift
 done
 
-(( ! sata )) || [[ -n "$card" ]] || die "--sata needs --card FILE"
+(( ! sata && ! nvme )) || [[ -n "$card" ]] || die "--sata and --nvme need --card FILE"
+(( ! sata || ! nvme )) || die "--sata or --nvme, not both"
+case "$net" in
+    virtio) net=virtio-net-pci ;;
+    e1000e|igb) ;;
+    *) die "--net must be virtio, e1000e or igb, not '$net'" ;;
+esac
 ovmf_code="${OVMF_CODE:-/usr/share/edk2/x64/OVMF_CODE.4m.fd}"
 [[ -f "$ovmf_code" ]] || die "UEFI firmware not found at $ovmf_code (set OVMF_CODE)"
 if [[ -n "$card" ]]; then
@@ -76,6 +89,17 @@ if [[ -n "$card" ]]; then
         disks=(
             -drive if=none,id=card,format=raw,discard=unmap,file="$card"
             -device ide-hd,bus=ide.0,drive=card,bootindex=0
+            -smbios type=1,product=TM1709
+        )
+    elif (( nvme )); then
+        name="Android (disk image on an internal NVMe disk)"
+        disks=(
+            -drive if=none,id=card,format=raw,discard=unmap,file="$card"
+            # In a subsystem, as an SSD that says it can have several controllers: Android's
+            # init found no partitions on such a disk with CONFIG_NVME_MULTIPATH (intel_pc.config).
+            -device nvme-subsys,id=nvmss
+            -device nvme,id=nvme0,subsys=nvmss,serial=vm-nvme,addr=05.0
+            -device nvme-ns,bus=nvme0,drive=card,nsid=1,bootindex=0
         )
     else
         name="Android (card image in a USB reader)"
@@ -134,7 +158,7 @@ exec qemu-system-x86_64 \
     "${disks[@]}" \
     -device "$gpu",addr=01.0 "${disp[@]}" \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:5555-:5555,hostfwd=tcp:127.0.0.1:5554-:5554 \
-    -device virtio-net-pci,netdev=n0,addr=07.0 \
+    -device "$net",netdev=n0,addr=07.0 \
     -device virtio-rng-pci,addr=08.0 \
     "${audio[@]}" -device AC97,audiodev=a0,addr=09.0 \
     -device virtio-serial-pci,addr=0a.0 \

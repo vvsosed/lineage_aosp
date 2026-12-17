@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Write the notebook's Android disk image to an SD card or an SSD and add two partitions
+# Write the x86_64 PC's Android disk image to an SD card or an SSD and add two partitions
 # behind it: "bootlog" (64 MiB, for the boot logs) and "userdata", which fills the rest.
 # Can also build a card-sized image file for testing in the VM. Runs on the host.
 #
@@ -10,30 +10,31 @@
 #   IMAGE        disk image from the build (disk-vda.img of the notebook product)
 #   --size SIZE  size of FILE, for example 29G for a 32 GB card (file targets only)
 #   --max-gb N   refuse disks larger than N GiB (default 300)
-#   --internal   the target is a SATA disk inside this computer (the SSD sits in an M.2
-#                slot of this PC, or the script runs on the notebook itself from a live
-#                USB system). Without it only USB disks and card readers are accepted.
+#   --internal   the target is a SATA or NVMe disk inside this computer (the SSD sits in an
+#                M.2 slot of this PC, or the script runs on the notebook or the NUC itself
+#                from a live USB system). Without it only USB disks and card readers are
+#                accepted.
 #   --force      overwrite an existing FILE
 #
 # A card or an SSD in a USB adapter must be a whole removable disk on USB or in a card
-# reader. The script refuses internal disks unless --internal is given (NVMe disks
-# always), disks larger than --max-gb, and disks with a filesystem mounted anywhere
-# except under /run/media (where the desktop automounts cards); with --internal a mount
-# or active swap anywhere on the disk stops it. It shows the disk with its model and
-# asks you to type the device name before it writes.
+# reader. The script refuses internal disks unless --internal is given, disks larger than
+# --max-gb, and disks with a filesystem mounted anywhere except under /run/media (where the
+# desktop automounts cards); with --internal a mount or active swap anywhere on the disk
+# stops it, and any other use that the kernel knows of (asked as root). It shows the disk with its model and asks you to type the device name before it
+# writes.
 set -euo pipefail
 
 die() { echo "ERROR: $*" >&2; exit 1; }
-usage() { sed -n '2,23p' "${BASH_SOURCE[0]}"; }
+usage() { sed -n '2,25p' "${BASH_SOURCE[0]}"; }
 
-size="" max_gb=300 force=0 check=0 internal=0 pos=()
+size="" max_gb=300 force=0 check=0 internal=0 pos=() options=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --size) size="${2:?--size needs a value}"; shift ;;
-        --max-gb) max_gb="${2:?--max-gb needs a value}"; shift ;;
+        --max-gb) max_gb="${2:?--max-gb needs a value}"; options+=(--max-gb "$2"); shift ;;
         --force) force=1 ;;
         --check) check=1 ;;
-        --internal) internal=1 ;;
+        --internal) internal=1; options+=(--internal) ;;
         -h|--help) usage; exit 0 ;;
         -*) die "unknown option: $1" ;;
         *) pos+=("$1") ;;
@@ -43,7 +44,7 @@ done
 [[ ${#pos[@]} -eq 2 ]] || { usage >&2; exit 2; }
 image="$(realpath -- "${pos[0]}")"
 target="${pos[1]}"
-for t in sfdisk dd lsblk truncate numfmt; do
+for t in sfdisk dd lsblk truncate numfmt blockdev; do
     command -v "$t" >/dev/null || die "missing tool: $t"
 done
 
@@ -69,6 +70,16 @@ min_bytes=$(( image_bytes + 1024**3 ))
 
 # --- The target ---------------------------------------------------------------
 mounted=()
+# Is an internal disk in use? The kernel does not read the partition table of a disk again while
+# a file system or a volume holds it or a partition of it. Root only. Not for USB disks: a
+# desktop would mount them again at that moment.
+in_use() {
+    (( internal && EUID == 0 )) || return 1
+    blockdev --rereadpt "$dev" 2>/dev/null || return 0
+    # The partitions are gone for a moment; the list of them that the user sees comes next.
+    udevadm settle --timeout=10 2>/dev/null || sleep 2
+    return 1
+}
 if [[ -b "$target" ]]; then
     kind=card
     dev="$(realpath -- "$target")"
@@ -77,12 +88,13 @@ if [[ -b "$target" ]]; then
     [[ "$(col TYPE)" == disk ]] || die "$dev is not a whole disk (give the disk, not a partition)"
     tran="$(col TRAN)"
     if (( internal )); then
-        [[ "$tran" == sata ]] \
-            || die "--internal is for a SATA disk; $dev is connected over '${tran:-unknown}'; refusing"
+        [[ "$tran" == sata || "$tran" == nvme ]] \
+            || die "--internal is for a SATA or NVMe disk; $dev is connected over '${tran:-unknown}'; refusing"
     else
         case "$tran" in
             usb|mmc) ;;
-            sata) die "$dev is a SATA disk inside this computer; if it really is the SSD for Android, add --internal" ;;
+            sata|nvme) [[ "$tran" == sata ]] && tran=SATA || tran=NVMe
+                die "$dev is a $tran disk inside this computer; if it really is the SSD for Android, add --internal" ;;
             *) die "$dev is connected over '${tran:-unknown}', not USB or a card reader; refusing" ;;
         esac
         [[ "$(col RM)" == 1 || "$(col HOTPLUG)" == 1 ]] || die "$dev is not removable; refusing"
@@ -90,7 +102,7 @@ if [[ -b "$target" ]]; then
     target_bytes="$(col SIZE)"
     (( target_bytes > 0 )) || die "$dev reports no medium; is a card inserted?"
     (( target_bytes <= max_gb * 1024**3 )) \
-        || die "$dev is $(numfmt --to=iec --format=%.1f "$target_bytes"), larger than --max-gb $max_gb; refusing"
+        || die "$dev is $(numfmt --to=iec --format=%.1f "$target_bytes"), larger than --max-gb $max_gb; refusing (if it really is the disk for Android, give a higher --max-gb)"
     [[ "$(blockdev --getss "$dev" 2>/dev/null || echo 512)" == 512 ]] || die "$dev does not use 512-byte sectors"
     while read -r name mnt; do
         [[ -n "$mnt" ]] || continue
@@ -100,6 +112,13 @@ if [[ -b "$target" ]]; then
             *) die "$name is mounted at $mnt, not by the desktop's automounter; unmount it yourself if this really is the card" ;;
         esac
     done < <(lsblk -lnpo NAME,MOUNTPOINT "$dev")
+    # In use without a mount point: an LVM, LUKS or RAID volume made of this disk ...
+    while read -r name type; do
+        [[ "$type" == disk || "$type" == part ]] \
+            || die "$name ($type) is made of $dev and is active; refusing (if this really is the disk, switch that volume off first)"
+    done < <(lsblk -lnpo NAME,TYPE "$dev")
+    # ... or the second disk of a btrfs file system or a ZFS pool, of which lsblk shows nothing.
+    in_use && die "$dev is in use (a file system or a pool of several disks?) although nothing of it is mounted; refusing"
 else
     kind=file
     case "$target" in /dev/*) die "$target is not a block device (wrong device name?)" ;; esac
@@ -122,11 +141,16 @@ if [[ $kind == card ]]; then
     echo
     lsblk -o NAME,TRAN,SIZE,RM,MODEL,FSTYPE,LABEL,MOUNTPOINT "$dev"
     echo
-    if (( check )); then echo "Checks passed; nothing was written (--check)."; exit 0; fi
-    [[ $EUID -eq 0 ]] || die "writing a card needs root; run: sudo $(realpath -- "${BASH_SOURCE[0]}") $image $dev"
+    if (( check )); then
+        echo "Checks passed; nothing was written (--check)."
+        (( ! internal || EUID == 0 )) || echo "Not checked: whether something uses the disk without mounting it. Run this with sudo."
+        exit 0
+    fi
+    [[ $EUID -eq 0 ]] || die "writing a card needs root; run: sudo $(realpath -- "${BASH_SOURCE[0]}") $image $dev${options:+ ${options[*]}}"
     echo "Everything on $dev will be ERASED."
     read -r -p "Type the device name (${dev##*/}) to continue: " answer </dev/tty
     [[ "$answer" == "${dev##*/}" ]] || die "not confirmed; nothing was written"
+    in_use && die "$dev is in use now; nothing was written"
     for p in "${mounted[@]}"; do umount "$p"; done
     out="$dev"
     dd if="$image" of="$out" bs=4M oflag=direct conv=fsync status=progress
@@ -168,5 +192,5 @@ echo
 sfdisk --list "$out"
 echo
 echo "Done: userdata is $(numfmt --to=iec --format=%.1f $(( got_size * 512 )))."
-[[ $kind == card ]] && echo "The card can be removed."
+[[ $kind == card ]] && (( ! internal )) && echo "The card can be removed."
 exit 0
