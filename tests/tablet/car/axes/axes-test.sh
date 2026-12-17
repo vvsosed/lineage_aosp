@@ -2,7 +2,7 @@
 # Builds and runs axes_test.cpp on the host against the sensor service's SensorAxesTurn.h in the
 # source tree (this project's patch frameworks/native/0001).
 set -euo pipefail
-source "$(dirname "${BASH_SOURCE[0]}")/../../../scripts/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../../../../scripts/env.sh"
 require_source
 SRC="$AOSP_SRC"
 here="$(cd "$(dirname "$0")" && pwd)"

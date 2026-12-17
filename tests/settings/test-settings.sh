@@ -106,5 +106,11 @@ hits="$(git grep -nE '(~|\$HOME|\$\{HOME\})"?/aosp' -- 'scripts/*.sh' 'tests/*.s
         git grep -nE 'expanduser\(.~/aosp|"aosp", "logs"' -- '*.py')"
 [[ -z "$hits" ]] || fail "$(wc -l <<<"$hits") lines name ~/aosp where a variable belongs: $(head -n 3 <<<"$hits" | cut -d: -f1,2 | tr '\n' ' ')"
 
+# 7. Every script and test that sources env.sh by a path from its own folder finds it there.
+while IFS=: read -r f line; do
+    rel="$(sed -E 's#^source "\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)(/[^"]*)".*#\1#' <<<"$line")"
+    [[ -f "$(dirname "$f")$rel" ]] || fail "$f: no $(dirname "$f")$rel"
+done < <(git grep -E '^source "\$\(dirname "\$\{BASH_SOURCE\[0\]\}"\)/' -- '*.sh')
+
 echo "failures: $fails"
 exit "$fails"
