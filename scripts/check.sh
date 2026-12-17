@@ -5,7 +5,8 @@
 #                                repository (seconds)
 #   scripts/check.sh --tree      + the tests that read the source tree or Lenovo's firmware, or
 #                                start the build container (about two minutes)
-#   scripts/check.sh --images    + the tests that read the build output of the tablet's products
+#   scripts/check.sh --images    + the tests that read the build output (the tablet's products,
+#                                the notebook's Wi-Fi module)
 #   scripts/check.sh --all       all three
 #
 # One line per check: ok, FAIL (with the log's last line and where the log is) or skip (with
@@ -89,6 +90,7 @@ else skip "amplifier library against stand-ins" "no gcc"; fi
 run "collect-hw.sh against stand-ins"                  tests/hardware/test-collect-hw.sh
 run "local.env and the folders of a PC"                tests/settings/test-settings.sh
 run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first-sync.sh
+run "build-kernel.sh compiles a patched kernel source"  tests/settings/test-kernel-patches.sh
 
 # --- Tests that read the source tree or the firmware, or start the container ---
 if [[ -n "$tree" ]]; then
@@ -111,6 +113,9 @@ fi
 
 # --- Tests that read the build output ------------------------------------------
 if [[ -n "$images" ]]; then
+    if [[ -n "$AOSP_SRC" && -f "$AOSP_OUT/target/product/tm1709_car/vendor_dlkm/lib/modules/rtw88_pci.ko" ]] && command -v objdump > /dev/null; then
+        run "notebook image: Wi-Fi closed before the chip sleeps" tests/notebook/wifi/test-shutdown-module.sh
+    else skip "notebook image: Wi-Fi module" "needs AOSP_ROOT, the build output of tm1709_car and objdump"; fi
     tab="$AOSP_OUT/target/product/J606L" car="$AOSP_OUT/target/product/J606L_car"
     if [[ -f "$tab/vendor.img" ]]; then
         for t in test-build-outputs.sh test-display-patch.sh test-resource-default.sh test-qos-to-driver.sh \
