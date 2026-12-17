@@ -84,6 +84,14 @@ PRODUCT_PRODUCT_PROPERTIES += \
     debug.wheel_zoom.packages=com.google.android.apps.maps
 endif
 
+# Google's text-to-speech engine, when the build found its files under ~/aosp/apps
+# (install_project_speech in scripts/env.sh; device/shared/apps/googletts/Android.bp). Without
+# an engine an app that speaks (a voice assistant, a navigation app) gets an error from Android.
+ifneq ($(wildcard device/shared/apps/googletts/Android.bp),)
+PRODUCT_PACKAGES += \
+    GoogleTtsPrebuilt
+endif
+
 # Broadcast radio HAL, AOSP's reference implementation (made-up stations). Without a radio
 # HAL the Radio app, which the car product always includes, crashes when it starts.
 PRODUCT_PACKAGES += \

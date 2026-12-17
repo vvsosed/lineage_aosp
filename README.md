@@ -117,7 +117,7 @@ Then follow the steps below. What each machine needs besides the source:
 | Machine | Besides the source |
 |---|---|
 | VM | Nothing |
-| Android Automotive (VM, notebook) | Builds without anything; the map card needs the APK files of microG and Google Maps (`docs/automotive.md`) |
+| Android Automotive (VM, notebook) | Builds without anything; the map card needs the APK files of microG and Google Maps, speech output those of Google's engine (`docs/automotive.md`) |
 | Notebook | Nothing more, but the image is for this one model. For another PC start with its hardware: `docs/hardware/collect-hw.sh` |
 | Tablet | Lenovo's firmware package and the same APK files (`docs/lenovo-tab-p11-lte.md`) |
 
@@ -135,7 +135,7 @@ The documents write `~/aosp` for `AOSP_WORK`; with another folder in `local.env`
 | Container home | `~/aosp/home` |
 | Logs of detached steps | `~/aosp/logs` |
 | VM disks | `~/aosp/vm` |
-| Apps that are downloaded, not built | `~/aosp/apps` (`organicmaps/`, `microg/`, `googlemaps/`) |
+| Apps that are downloaded, not built | `~/aosp/apps` (`organicmaps/`, `microg/`, `googlemaps/`, `googletts/`) |
 
 ## Steps
 
@@ -277,11 +277,13 @@ To start over with a fresh VM, run `scripts/vm-create.sh --force`. This wipes th
 | `device/x86_64_pc/tm1709/rootfiles/` | Notebook: the root service that shows Android's own folders (`/`) to the Files app as the storage "Android system"; its source says what is shown, what is left out and what cannot be changed |
 | `scripts/notebook-firmware.sh` | Notebook: copies the Bluetooth and graphics firmware from this PC into the device configuration |
 | `scripts/car-map.sh` | Android Automotive: installs Organic Maps on a running build (VM or notebook) and puts it into the map card of the home screen. Where Google Maps has the card, it only repairs a white or red card (app not running, its window outside the card, or hidden behind the home screen) |
+| `scripts/speech-files.sh` | Android Automotive: fetches the files of Google's text-to-speech engine from a running VM into `~/aosp/apps/googletts/` and checks them (complete, one version, Google's signature) |
 | `device/x86_64_pc/tm1709/` | Notebook: device configuration, layered on LineageOS's `virtio_x86_64` device; copied into the source tree by the build scripts |
 | `device/shared/products/aosp_car.mk` | Android Automotive: what the VM's and the notebook's car products inherit in place of AOSP's PC/tablet base, with the reasons for each setting |
 | `device/shared/products/rro/` | Android Automotive: this project's CarService settings (no demo "user notice" at first start), and the launcher setting that puts Organic Maps into the map card |
 | `device/vm/virtio_x86_64_car/`, `device/x86_64_pc/tm1709_car/` | Android Automotive: the two car devices, each a thin layer over the PC device |
 | `device/shared/apps/google/` | Android Automotive and the tablet: the definitions that make microG and Google Maps preinstalled apps, with their permissions. The APK files stay in `~/aosp/apps/`; the build copies both into the source tree when the files are there |
+| `device/shared/apps/googletts/` | Android Automotive: the definitions that make Google's text-to-speech engine a preinstalled app. Its files stay in `~/aosp/apps/googletts/`, as above |
 | `device/shared/products/BoardConfigLocalApps.mk` | Android Automotive and the tablet: the one board setting those apps need (microG's native libraries are installed next to its APK as plain files) |
 | `patches/` | Changes to the source tree itself (thirty-six on 2026-12-17, each listed with what it does in `docs/notes/patches.md`), one file per change with its reason at the top, under the path of the repository it applies to. Applied by `build-aosp.sh` and `build-kernel.sh` (a patch to the kernel needs the kernel stage), taken out by `sync.sh` before it runs `repo sync`. A patch can be edited or removed here: the build keeps a copy of what it applied in the source tree (`.project-patches`) and takes the old version out first |
 | `docs/hardware/collect-hw.sh` | Collects a computer's hardware inventory (run it there, under any Linux) into `docs/hardware/<model>/` |

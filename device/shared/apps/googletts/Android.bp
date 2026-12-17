@@ -1,0 +1,75 @@
+//
+// Google's text-to-speech engine ("Speech Recognition & Synthesis", package
+// com.google.android.tts) as a preinstalled app of this project's Android Automotive products
+// for x86_64 (device/shared/products/aosp_car.mk adds it when this directory is in the source
+// tree). AOSP has no speech engine, and an app that asks for speech then gets an error.
+// Preinstalled, because Android chooses an engine by itself only among the apps of the image
+// (TtsEngines.getHighestRankedEngineName).
+//
+// The APK files are not part of this project: install_project_speech (scripts/env.sh) copies
+// them next to this file from ~/aosp/apps/googletts, or leaves the directory out of the tree.
+// scripts/speech-files.sh fetches them (docs/automotive.md, "Text-to-speech").
+//
+// The same app recognises speech. As the only recogniser in the image it becomes Android's
+// default one and gets the microphone permission by itself.
+//
+// Google Play delivers the app in four files: the app itself, its x86_64 libraries, and the
+// pictures and English texts of its screens. Android reads all APK files of one directory as
+// one app, so the other three are installed into the directory of the first. All four are
+// installed exactly as downloaded, with Google's signature ("preprocessed"). The libraries are
+// stored uncompressed in their file, so Android loads them from there (microG's are not, see
+// device/shared/apps/google/Android.bp).
+//
+android_app_import {
+    name: "GoogleTtsPrebuilt",
+    apk: "base.apk",
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+    required: [
+        "GoogleTtsPrebuiltLibraries",
+        "GoogleTtsPrebuiltPictures",
+        "GoogleTtsPrebuiltEnglish",
+    ],
+}
+
+android_app_import {
+    name: "GoogleTtsPrebuiltLibraries",
+    apk: "split_config.x86_64.apk",
+    filename: "split_config.x86_64.apk",
+    relative_install_path: "GoogleTtsPrebuilt",
+    install_path_skip_module_dir: true,
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+android_app_import {
+    name: "GoogleTtsPrebuiltPictures",
+    apk: "split_config.hdpi.apk",
+    filename: "split_config.hdpi.apk",
+    relative_install_path: "GoogleTtsPrebuilt",
+    install_path_skip_module_dir: true,
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}
+
+android_app_import {
+    name: "GoogleTtsPrebuiltEnglish",
+    apk: "split_config.en.apk",
+    filename: "split_config.en.apk",
+    relative_install_path: "GoogleTtsPrebuilt",
+    install_path_skip_module_dir: true,
+    preprocessed: true,
+    product_specific: true,
+    dex_preopt: {
+        enabled: false,
+    },
+}

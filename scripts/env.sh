@@ -229,8 +229,11 @@ install_project_device() {
 # files (under the fixed names that its Android.bp uses; the newest of each, by version
 # sort) and with microG's native libraries unpacked. With one missing it is removed from the
 # tree, and aosp_car.mk, which tests for it, builds the products without these apps.
+#
+# The text-to-speech engine is independent of them: install_project_speech, below.
 install_project_apps() {
     require_source
+    install_project_speech
     local project src dst apps gms vending maps
     project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
     src="$project/device/shared/apps/google"
@@ -276,6 +279,44 @@ install_project_apps() {
         echo "$marker" > "$dst/microg-lib/.unpacked"
         echo "    native libraries of microG: $(find "$dst/microg-lib/x86_64" -name '*.so' | wc -l) x86_64, $(find "$dst/microg-lib/arm64" -name '*.so' | wc -l) arm64 unpacked"
     fi
+}
+
+# Google's text-to-speech engine, for the Android Automotive images (its modules:
+# device/shared/apps/googletts). Google Play delivers the app in several files that belong
+# together: with files of two versions Android would leave the app out at every boot, without a
+# word on the screen. scripts/speech-files.sh fetches them, checks version and signature, and
+# writes SHA256SUMS; the build stops unless each file is in that list and matches.
+#
+#   apps/googletts/{base,split_config.x86_64,split_config.hdpi,split_config.en}.apk, SHA256SUMS
+#
+# With one missing the modules leave the tree and the products are built without the engine.
+install_project_speech() {
+    require_source
+    local project src dst apps f sum
+    local files=(base.apk split_config.x86_64.apk split_config.hdpi.apk split_config.en.apk)
+    project="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+    src="$project/device/shared/apps/googletts"
+    dst="$AOSP_SRC/device/shared/apps/googletts"
+    apps="$AOSP_WORK/apps/googletts"
+    for f in "${files[@]}" SHA256SUMS; do
+        if [[ ! -f "$apps/$f" ]]; then
+            echo "=== text-to-speech engine: no $apps/$f; building without it ==="
+            rm -rf "$dst"
+            return 0
+        fi
+    done
+    for f in "${files[@]}"; do
+        # "sha256sum --check" says nothing about a file that the list does not name
+        sum="$(awk -v f="$f" '{ n = $2; sub(/^\*/, "", n); sub(/^\.\//, "", n) } n == f { print $1; exit }' "$apps/SHA256SUMS")"
+        if [[ -z "$sum" || "$(sha256sum "$apps/$f" | cut -d' ' -f1)" != "$sum" ]]; then
+            echo "ERROR: $apps/$f is not in SHA256SUMS there, or does not match it (scripts/speech-files.sh)" >&2
+            return 1
+        fi
+    done
+    echo "=== installing Google's text-to-speech engine into the source tree ==="
+    mkdir -p "$dst"
+    rsync -a --delete --exclude='/*.apk' "$src"/ "$dst"/
+    for f in "${files[@]}"; do rsync -a "$apps/$f" "$dst/$f"; done
 }
 
 # Changes of this project to the source tree itself: patches/<path of the repository in

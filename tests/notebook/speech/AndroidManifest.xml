@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The test app of ttscheck.sh: no screen, only an instrumentation that "am instrument" runs. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="local.test.ttsprobe">
+    <queries><intent><action android:name="android.intent.action.TTS_SERVICE"/></intent></queries>
+    <application android:label="TtsProbe" android:hasCode="true" android:debuggable="true"/>
+    <instrumentation android:name=".TtsProbe" android:targetPackage="local.test.ttsprobe"/>
+</manifest>

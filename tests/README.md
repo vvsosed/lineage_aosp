@@ -95,6 +95,8 @@ notebook's address or `localhost`.
 | `power-menu/vm-test.sh OUTDIR` | VM, `VM_DIR` | **A test VM only.** Presses QEMU's power button and counts the menu's windows |
 | `recorder/verify-notebook.sh [ADDRESS]` | notebook | The Recorder, its permissions, who answers Play: reads only |
 | `recorder/vm-test.sh`, `after-update.sh` | VM | **A test VM only.** Install, first start, a recording, the list, Play |
+| `speech/ttscheck.sh ADDRESS OUTDIR [LANGUAGE...]` | notebook or VM with internet, the source tree and a build output | Does text-to-speech work for an app: installs a small test app (`speech/TtsProbe.java`), has it speak into WAV files, removes it, and looks for sound in the files (`speech/wavcheck.py`). Silent |
+| `speech/test-install-speech.sh`, `speech/test-speech-files.sh` | nothing (run by `scripts/check.sh`) | `install_project_speech`: the engine's files reach the tree only complete and with the right checksums; `scripts/speech-files.sh` against a stand-in `adb`: only a complete set of one version, signed by Google, replaces the files |
 | `sysmon/moncheck.sh ADDRESS OUTDIR` | notebook or VM | The system monitor: labels, thread, one screenshot of the top bar; reads only |
 | `sysmon/vm-montest.sh OUTDIR` | VM | **A test VM only.** Busy loops, screen off and on, a battery by hand |
 | `usb-storage/usbcheck.sh ADDRESS` | notebook or VM | USB disks, volumes, mounts, the provider's roots: reads only |
