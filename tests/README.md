@@ -77,6 +77,9 @@ notebook's address or `localhost`.
 | `camera/vm-camtest.sh OUTDIR` | VM with `vcam.py`, software rendering | **A test VM only.** Drives the camera app: preview, photo, video against the pattern |
 | `camera/pattern.py`, `camera/v4l2grab.c` | PIL; the device | Finds the test pattern in a picture; captures from `/dev/video0` without a camera service |
 | `car-map/cardtest.py state\|home\|grid` | VM | **A test VM only.** The map card: task mode, order, how white the card is, after Home or the app list |
+| `debugpanel/test-helper.sh`, `debugpanel/test-text.sh` | `g++`; `javac` | In `check.sh`: the service behind the home screen's debug panel, compiled for the PC with stand-ins for `logcat`, `dumpsys` and `pm` (answers, the filter of one app's lines, refusals); how the panel reads log lines, load and crashes |
+| `debugpanel/vm-panel-test.sh [OUTDIR]` | VM at 1920x1080, `panelprobe.dex` | **A test VM only.** Every button of the debug panel once, the log screen, day and night, a service that stops; that adb's shell gets no answer from the service |
+| `debugpanel/vm-logscreen-test.sh [APK]` | VM at 1920x1080, ImageMagick | **A test VM only** (it starts the launcher anew, which can cost the map card until the VM restarts). The debug panel's log screen: new lines after Pause, leaving and Continue; the service started anew while paused; an app under test that is not installed (everything, from Info); with the APK of an app that is not installed, the app removed and installed again while the screen is open (another user id) |
 | `files/filescheck.sh ADDRESS` | notebook or VM | Which app answers each kind of file: reads only |
 | `files/vm-filestest.py OUTDIR [--camera]` | VM | **A test VM only.** Drives the Files app and the Gallery; measures text contrast |
 | `files/vm-recorder-play.py OUTDIR` | VM with a recording | **A test VM only.** Plays from the Recorder's list and says which app opened |

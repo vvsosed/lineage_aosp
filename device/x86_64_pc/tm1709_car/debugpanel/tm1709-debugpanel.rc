@@ -1,0 +1,20 @@
+# What the home screen's debug panel shows (logs, memory and load of the app under test):
+# debugpanel.cpp explains. The su domain exists only in userdebug and eng builds; in a user
+# build init refuses to start this service. Started through the shell, as
+# tm1709-rootfiles is: init enters the su domain with the shell as the program.
+service tm1709-debugpanel /system/bin/sh -c "exec /vendor/bin/tm1709-debugpanel"
+    user root
+    group root system log readproc
+    seclabel u:r:su:s0
+    disabled
+
+# The panel is for the notebook. The same image runs on other Intel PCs, and their home
+# screen keeps the media panel. GRUB marks the notebook (androidboot.internal_disks, see
+# ../../tm1709/bootmgr/grub/grub-boot.cfg).
+on boot && property:ro.boot.internal_disks=1
+    setprop debug.carlauncher.debug_panel 1
+
+# On any PC with this image, until the next start:
+#   adb shell "su 0 setprop debug.carlauncher.debug_panel 1; su 0 am force-stop com.android.car.carlauncher"
+on property:debug.carlauncher.debug_panel=1
+    start tm1709-debugpanel

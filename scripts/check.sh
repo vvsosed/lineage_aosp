@@ -93,6 +93,10 @@ run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first
 run "build-kernel.sh compiles a patched kernel source"  tests/settings/test-kernel-patches.sh
 run "text-to-speech engine: its files reach the tree"  tests/notebook/speech/test-install-speech.sh
 run "speech-files.sh takes only a complete set"         tests/notebook/speech/test-speech-files.sh
+if command -v g++ > /dev/null; then run "debug panel: its service"  tests/notebook/debugpanel/test-helper.sh
+else skip "debug panel: its service" "no g++"; fi
+if command -v javac > /dev/null; then run "debug panel: reading logs and exits" tests/notebook/debugpanel/test-text.sh
+else skip "debug panel: reading logs and exits" "no javac"; fi
 if command -v sfdisk > /dev/null; then run "card-write.sh: which disks it takes" tests/image/test-card-write.sh
 else skip "card-write.sh: which disks it takes" "no sfdisk"; fi
 

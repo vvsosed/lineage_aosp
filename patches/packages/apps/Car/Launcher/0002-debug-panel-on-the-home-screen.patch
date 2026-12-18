@@ -1,0 +1,2126 @@
+Car launcher: a debug panel on the home screen, off unless a property switches it on
+
+Applies to packages/apps/Car/Launcher of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches), after 0001.
+
+The column left of the map shows the media card. On a machine that is used to test an app
+this patch puts a debug panel there: the app under test (chosen once from a list), whether it
+runs, its memory and processor load, its last crash, buttons that restart it, stop it and
+delete its data, and below that its warnings and errors as they are written. "Full log" opens
+the log on the whole screen, with a level, a filter by text, a pause, and saving into
+Download. "Media" shrinks the panel to a bar and gives the rest of the column back to the
+media card, because an app that plays sound has to be tested there too.
+
+Only with debug.carlauncher.debug_panel=1. Without the property nothing is created and the
+home screen is upstream's; the class is tested in the code rather than listed in
+config_homeCardModuleClasses_vertical so that no resource has to differ between products.
+
+The data comes from a helper service of the device over a local socket (DebugHelper;
+device/x86_64_pc/tm1709_car/debugpanel). The launcher itself gets no new permission: its list
+of privileged permissions belongs to every car product, and Android would still ask in a
+dialog each time before an app reads the log. A product without the service shows the panel
+with "No data".
+
+The log can hold private data. It is on the screen and in files that the user saves, and
+nowhere else.
+
+diff --git a/app/AndroidManifest.xml b/app/AndroidManifest.xml
+index 7b5a9a9..b65edef 100644
+--- a/app/AndroidManifest.xml
++++ b/app/AndroidManifest.xml
+@@ -147,6 +147,20 @@
+             </intent-filter>
+         </activity>
+ 
++        <!-- The whole log, opened from the debug panel of the home screen. In a task of its own,
++             like any app: in the home screen's task it would push the map out of its card, and the
++             card would stay white after "Back". -->
++        <activity
++            android:name=".homescreen.debug.DebugLogActivity"
++            android:excludeFromRecents="true"
++            android:exported="false"
++            android:label="@string/debug_panel_log_title"
++            android:launchMode="singleTask"
++            android:taskAffinity=""
++            android:windowSoftInputMode="adjustResize">
++            <meta-data android:name="distractionOptimized" android:value="true"/>
++        </activity>
++
+         <service
+             android:name=".recents.CarQuickStepService"
+             android:permission="android.permission.STATUS_BAR_SERVICE"
+diff --git b/app/res/layout/debug_panel_app.xml b/app/res/layout/debug_panel_app.xml
+new file mode 100644
+index 0000000..d5cc029
+--- /dev/null
++++ b/app/res/layout/debug_panel_app.xml
+@@ -0,0 +1,42 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The LineageOS Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License.
++  -->
++
++<LinearLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:orientation="vertical"
++    android:paddingHorizontal="24dp"
++    android:paddingVertical="12dp">
++
++    <TextView
++        android:id="@+id/debug_panel_app_name"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:singleLine="true"
++        android:textColor="?android:attr/textColorPrimary"
++        android:textSize="22sp"/>
++
++    <TextView
++        android:id="@+id/debug_panel_app_package"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:ellipsize="middle"
++        android:singleLine="true"
++        android:textColor="?android:attr/textColorSecondary"
++        android:textSize="16sp"/>
++</LinearLayout>
+diff --git b/app/res/layout/debug_panel_card.xml b/app/res/layout/debug_panel_card.xml
+new file mode 100644
+index 0000000..5547e6b
+--- /dev/null
++++ b/app/res/layout/debug_panel_card.xml
+@@ -0,0 +1,164 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The LineageOS Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License.
++  -->
++
++<androidx.cardview.widget.CardView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    app:cardBackgroundColor="?oemColorSurfaceContainerHigh"
++    app:cardCornerRadius="?launcherCardCornerRadius"
++    app:cardElevation="0dp">
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:orientation="vertical">
++
++        <!-- The app and its state; alone on the screen while the panel is small. -->
++        <LinearLayout
++            android:id="@+id/debug_panel_header"
++            android:layout_width="match_parent"
++            android:layout_height="@dimen/debug_panel_small_height"
++            android:background="?android:attr/selectableItemBackground"
++            android:gravity="center_vertical"
++            android:orientation="horizontal"
++            android:paddingHorizontal="16dp">
++
++            <ImageView
++                android:id="@+id/debug_panel_icon"
++                android:layout_width="44dp"
++                android:layout_height="44dp"
++                android:layout_marginEnd="12dp"
++                android:importantForAccessibility="no"/>
++
++            <LinearLayout
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:orientation="vertical">
++
++                <TextView
++                    android:id="@+id/debug_panel_name"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:ellipsize="end"
++                    android:singleLine="true"
++                    android:textColor="?oemColorOnSurface"
++                    android:textSize="22sp"/>
++
++                <TextView
++                    android:id="@+id/debug_panel_status"
++                    android:layout_width="match_parent"
++                    android:layout_height="wrap_content"
++                    android:ellipsize="end"
++                    android:singleLine="true"
++                    android:textColor="?oemColorOnSurfaceVariant"
++                    android:textSize="16sp"/>
++            </LinearLayout>
++
++            <TextView
++                android:id="@+id/debug_panel_switch"
++                style="@style/DebugPanelButton"
++                android:layout_width="wrap_content"
++                android:layout_marginStart="12dp"/>
++        </LinearLayout>
++
++        <LinearLayout
++            android:id="@+id/debug_panel_body"
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1"
++            android:orientation="vertical"
++            android:paddingHorizontal="16dp">
++
++            <TextView
++                android:id="@+id/debug_panel_crash"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:paddingVertical="6dp"
++                android:textSize="16sp"/>
++
++            <LinearLayout
++                android:id="@+id/debug_panel_buttons"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:layout_marginTop="6dp"
++                android:layout_marginBottom="12dp"
++                android:orientation="horizontal">
++
++                <TextView
++                    android:id="@+id/debug_panel_restart"
++                    style="@style/DebugPanelButton"
++                    android:layout_width="wrap_content"
++                    android:layout_weight="1"
++                    android:text="@string/debug_panel_restart"/>
++
++                <TextView
++                    android:id="@+id/debug_panel_stop"
++                    style="@style/DebugPanelButton"
++                    android:layout_width="wrap_content"
++                    android:layout_marginHorizontal="8dp"
++                    android:layout_weight="1"
++                    android:text="@string/debug_panel_stop"/>
++
++                <TextView
++                    android:id="@+id/debug_panel_clear"
++                    style="@style/DebugPanelButton"
++                    android:layout_width="wrap_content"
++                    android:layout_weight="1"
++                    android:text="@string/debug_panel_clear"/>
++            </LinearLayout>
++
++            <View
++                android:layout_width="match_parent"
++                android:layout_height="1dp"
++                android:background="?oemColorOutline"/>
++
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal"
++                android:paddingVertical="8dp">
++
++                <TextView
++                    android:id="@+id/debug_panel_log_title"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1"
++                    android:textColor="?oemColorOnSurfaceVariant"
++                    android:textSize="16sp"/>
++
++                <TextView
++                    android:id="@+id/debug_panel_open_log"
++                    style="@style/DebugPanelButton"
++                    android:layout_width="wrap_content"
++                    android:layout_marginStart="12dp"
++                    android:text="@string/debug_panel_open_log"/>
++            </LinearLayout>
++
++            <androidx.recyclerview.widget.RecyclerView
++                android:id="@+id/debug_panel_log"
++                android:layout_width="match_parent"
++                android:layout_height="0dp"
++                android:layout_marginBottom="12dp"
++                android:layout_weight="1"
++                android:scrollbars="vertical"/>
++        </LinearLayout>
++    </LinearLayout>
++</androidx.cardview.widget.CardView>
+diff --git b/app/res/layout/debug_panel_log_line.xml b/app/res/layout/debug_panel_log_line.xml
+new file mode 100644
+index 0000000..89397d7
+--- /dev/null
++++ b/app/res/layout/debug_panel_log_line.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The LineageOS Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License.
++  -->
++
++<TextView
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="wrap_content"
++    android:ellipsize="end"
++    android:paddingVertical="3dp"
++    android:textColor="?oemColorOnSurface"
++    android:textDirection="ltr"
++    android:textSize="14sp"/>
+diff --git b/app/res/layout/debug_panel_log_screen.xml b/app/res/layout/debug_panel_log_screen.xml
+new file mode 100644
+index 0000000..eb51cd4
+--- /dev/null
++++ b/app/res/layout/debug_panel_log_screen.xml
+@@ -0,0 +1,105 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The LineageOS Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License.
++  -->
++
++<LinearLayout
++    xmlns:android="http://schemas.android.com/apk/res/android"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent"
++    android:background="?oemColorSurface"
++    android:orientation="vertical"
++    android:paddingHorizontal="16dp">
++
++    <com.android.car.ui.FocusParkingView
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"/>
++
++    <LinearLayout
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:gravity="center_vertical"
++        android:orientation="horizontal"
++        android:paddingVertical="12dp">
++
++        <TextView
++            android:id="@+id/debug_panel_back"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:text="@string/debug_panel_back"/>
++
++        <TextView
++            android:id="@+id/debug_panel_scope"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:layout_marginStart="8dp"
++            android:maxWidth="320dp"/>
++
++        <TextView
++            android:id="@+id/debug_panel_level"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:layout_marginStart="8dp"/>
++
++        <EditText
++            android:id="@+id/debug_panel_filter"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_marginHorizontal="16dp"
++            android:layout_weight="1"
++            android:hint="@string/debug_panel_filter"
++            android:imeOptions="actionDone|flagNoExtractUi"
++            android:importantForAutofill="no"
++            android:inputType="text|textNoSuggestions"
++            android:textColor="?oemColorOnSurface"
++            android:textColorHint="?oemColorOnSurfaceVariant"
++            android:textSize="20sp"/>
++
++        <TextView
++            android:id="@+id/debug_panel_pause"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:layout_marginStart="8dp"/>
++
++        <TextView
++            android:id="@+id/debug_panel_empty"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:layout_marginStart="8dp"
++            android:text="@string/debug_panel_empty"/>
++
++        <TextView
++            android:id="@+id/debug_panel_save"
++            style="@style/DebugPanelButton"
++            android:layout_width="wrap_content"
++            android:layout_marginStart="8dp"
++            android:text="@string/debug_panel_save"/>
++    </LinearLayout>
++
++    <TextView
++        android:id="@+id/debug_panel_state"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingBottom="8dp"
++        android:textColor="?oemColorOnSurfaceVariant"
++        android:textSize="16sp"/>
++
++    <androidx.recyclerview.widget.RecyclerView
++        android:id="@+id/debug_panel_log"
++        android:layout_width="match_parent"
++        android:layout_height="0dp"
++        android:layout_weight="1"
++        android:scrollbars="vertical"/>
++</LinearLayout>
+diff --git b/app/res/values/debug_panel.xml b/app/res/values/debug_panel.xml
+new file mode 100644
+index 0000000..d1e6b1f
+--- /dev/null
++++ b/app/res/values/debug_panel.xml
+@@ -0,0 +1,80 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++  ~ Copyright (C) 2026 The LineageOS Project
++  ~
++  ~ Licensed under the Apache License, Version 2.0 (the "License");
++  ~ you may not use this file except in compliance with the License.
++  ~ You may obtain a copy of the License at
++  ~
++  ~      http://www.apache.org/licenses/LICENSE-2.0
++  ~
++  ~ Unless required by applicable law or agreed to in writing, software
++  ~ distributed under the License is distributed on an "AS IS" BASIS,
++  ~ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++  ~ See the License for the specific language governing permissions and
++  ~ limitations under the License.
++  -->
++
++<!-- The debug panel of the home screen (homescreen/debug), a tool for testers: English only. -->
++<resources>
++    <!-- Two of each: the car's theme is dark by day as well, so "night" does not tell them apart. -->
++    <color name="debug_panel_warning_on_dark">#FFB95C</color>
++    <color name="debug_panel_warning_on_light">#8A5000</color>
++    <color name="debug_panel_running_on_dark">#6FDD8B</color>
++    <color name="debug_panel_running_on_light">#1B7F3B</color>
++
++    <dimen name="debug_panel_small_height">88dp</dimen>
++
++    <style name="DebugPanelButton">
++        <item name="android:layout_height">48dp</item>
++        <item name="android:background">@drawable/media_card_button_background</item>
++        <item name="android:gravity">center</item>
++        <item name="android:maxLines">1</item>
++        <item name="android:ellipsize">end</item>
++        <item name="android:paddingHorizontal">16dp</item>
++        <item name="android:textColor">?oemColorOnSurface</item>
++        <item name="android:textSize">18sp</item>
++        <item name="android:clickable">true</item>
++        <item name="android:focusable">true</item>
++    </style>
++
++    <string name="debug_panel_choose" translatable="false">App under test</string>
++    <string name="debug_panel_choose_hint" translatable="false">None chosen. Tap to choose.</string>
++    <string name="debug_panel_choose_none" translatable="false">None</string>
++    <string name="debug_panel_to_media" translatable="false">Media</string>
++    <string name="debug_panel_to_debug" translatable="false">Debug</string>
++    <string name="debug_panel_restart" translatable="false">Restart</string>
++    <string name="debug_panel_stop" translatable="false">Stop</string>
++    <string name="debug_panel_clear" translatable="false">Clear data</string>
++    <string name="debug_panel_clear_question" translatable="false">Delete all data of %1$s?</string>
++    <string name="debug_panel_clear_explanation" translatable="false">Its files, settings, accounts and permissions are deleted, as after a new installation. This cannot be undone.</string>
++    <string name="debug_panel_cleared" translatable="false">Data deleted</string>
++    <string name="debug_panel_failed" translatable="false">That did not work</string>
++    <string name="debug_panel_no_screen" translatable="false">Stopped. This app has no start screen to open.</string>
++
++    <string name="debug_panel_running" translatable="false">%1$d MB</string>
++    <string name="debug_panel_load" translatable="false">CPU %1$d %%</string>
++    <string name="debug_panel_not_running" translatable="false">○ not running</string>
++    <string name="debug_panel_not_installed" translatable="false">not installed</string>
++    <string name="debug_panel_no_crash" translatable="false">No crash on record</string>
++    <string name="debug_panel_last_crash" translatable="false">Last crash: %1$s</string>
++    <string name="debug_panel_last_hang" translatable="false">Last time not responding: %1$s</string>
++
++    <string name="debug_panel_log_app" translatable="false">Warnings and errors</string>
++    <string name="debug_panel_log_all" translatable="false">Errors of all apps</string>
++    <string name="debug_panel_no_helper" translatable="false">No data: the helper service does not run</string>
++    <string name="debug_panel_open_log" translatable="false">Full log</string>
++
++    <string name="debug_panel_log_title" translatable="false">Log</string>
++    <string name="debug_panel_back" translatable="false">Back</string>
++    <string name="debug_panel_scope_all" translatable="false">All apps</string>
++    <string name="debug_panel_level" translatable="false">From: %1$s</string>
++    <string name="debug_panel_filter" translatable="false">Filter by text</string>
++    <string name="debug_panel_pause" translatable="false">Pause</string>
++    <string name="debug_panel_resume" translatable="false">Continue</string>
++    <string name="debug_panel_empty" translatable="false">Empty</string>
++    <string name="debug_panel_save" translatable="false">Save</string>
++    <string name="debug_panel_lines" translatable="false">%1$d lines</string>
++    <string name="debug_panel_lines_paused" translatable="false">%1$d lines, paused, %2$d more waiting</string>
++    <string name="debug_panel_saved" translatable="false">Saved in Download: %1$s</string>
++</resources>
+diff --git a/app/src/com/android/car/carlauncher/CarLauncher.java b/app/src/com/android/car/carlauncher/CarLauncher.java
+index b4a3bec..90592f3 100644
+--- a/app/src/com/android/car/carlauncher/CarLauncher.java
++++ b/app/src/com/android/car/carlauncher/CarLauncher.java
+@@ -51,6 +51,7 @@ import com.android.car.carlauncher.homescreen.audio.IntentHandler;
+ import com.android.car.carlauncher.homescreen.audio.MediaLaunchHandler;
+ import com.android.car.carlauncher.homescreen.audio.dialer.InCallIntentRouter;
+ import com.android.car.carlauncher.homescreen.audio.media.MediaLaunchRouter;
++import com.android.car.carlauncher.homescreen.debug.DebugCardModule;
+ import com.android.car.carlauncher.taskstack.TaskStackChangeListeners;
+ import com.android.car.internal.common.UserHelperLite;
+ import com.android.wm.shell.taskview.TaskView;
+@@ -314,6 +315,9 @@ public class CarLauncher extends FragmentActivity {
+                     Log.w(TAG, "Unable to create HomeCardProvider class " + providerClassName, e);
+                 }
+             }
++            if (DebugCardModule.isEnabled(this)) {
++                mHomeCardModules.add(new DebugCardModule());
++            }
+         }
+         Stream.of(R.id.top_card, R.id.bottom_card).forEach(resId -> {
+             View container = findViewById(resId);
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugApp.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugApp.java
+new file mode 100644
+index 0000000..f9df9c8
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugApp.java
+@@ -0,0 +1,196 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.app.ActivityManager;
++import android.app.AlertDialog;
++import android.content.Context;
++import android.content.Intent;
++import android.content.SharedPreferences;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
++import android.graphics.drawable.Drawable;
++import android.os.Handler;
++import android.os.Looper;
++import android.util.Log;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.ArrayAdapter;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import com.android.car.carlauncher.R;
++
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.Comparator;
++import java.util.List;
++import java.util.Map;
++import java.util.TreeMap;
++
++/** The app under test: which one it is (remembered), and what can be done to it. */
++final class DebugApp {
++    private static final String TAG = "DebugPanel";
++    private static final String PREFERENCES = "debug_panel";
++    private static final String KEY_PACKAGE = "package";
++    private static final String KEY_SMALL = "small";
++    private static final int START_AFTER_STOP_MS = 500;
++
++    private final Context mContext;
++    private final SharedPreferences mPreferences;
++
++    DebugApp(Context context) {
++        mContext = context;
++        mPreferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE);
++    }
++
++    /** The package name; "" if none was chosen. */
++    String getPackage() {
++        return mPreferences.getString(KEY_PACKAGE, "");
++    }
++
++    /** True if the panel is only a bar above the media card. */
++    boolean isPanelSmall() {
++        return mPreferences.getBoolean(KEY_SMALL, false);
++    }
++
++    void setPanelSmall(boolean small) {
++        mPreferences.edit().putBoolean(KEY_SMALL, small).apply();
++    }
++
++    /** The app's name, or its package name while it is not installed. */
++    CharSequence getLabel() {
++        PackageManager packages = mContext.getPackageManager();
++        try {
++            return packages.getApplicationInfo(getPackage(), 0).loadLabel(packages);
++        } catch (PackageManager.NameNotFoundException e) {
++            return getPackage();
++        }
++    }
++
++    /** Null while it is not installed. */
++    Drawable getIcon() {
++        try {
++            return mContext.getPackageManager().getApplicationIcon(getPackage());
++        } catch (PackageManager.NameNotFoundException e) {
++            return null;
++        }
++    }
++
++    void stop() {
++        mContext.getSystemService(ActivityManager.class).forceStopPackage(getPackage());
++    }
++
++    void restart() {
++        Intent start = mContext.getPackageManager().getLaunchIntentForPackage(getPackage());
++        stop();
++        if (start == null) {
++            toast(mContext.getString(R.string.debug_panel_no_screen));
++            return;
++        }
++        // Stopping goes on for a moment after the call returns, and would take the new start too.
++        new Handler(Looper.getMainLooper()).postDelayed(() -> {
++            try {
++                mContext.startActivity(start);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Cannot start " + start, e);
++                toast(mContext.getString(R.string.debug_panel_failed));
++            }
++        }, START_AFTER_STOP_MS);
++    }
++
++    /** Deletes the app's data, after a question. */
++    void clearData() {
++        String packageName = getPackage();
++        new AlertDialog.Builder(mContext)
++                .setTitle(mContext.getString(R.string.debug_panel_clear_question, getLabel()))
++                .setMessage(R.string.debug_panel_clear_explanation)
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton(R.string.debug_panel_clear, (dialog, which) ->
++                        new Thread(() -> clearData(packageName), "DebugPanelClear").start())
++                .show();
++    }
++
++    private void clearData(String packageName) {
++        boolean done = false;
++        try {
++            done = DebugHelper.ask("clear " + packageName + " " + mContext.getUserId())
++                    .contains("Success");
++        } catch (IOException e) {
++            Log.w(TAG, "No answer from the helper", e);
++        }
++        String text = mContext.getString(
++                done ? R.string.debug_panel_cleared : R.string.debug_panel_failed);
++        new Handler(Looper.getMainLooper()).post(() -> toast(text));
++    }
++
++    /** Lets the user choose from the installed apps; {@code chosen} runs after a choice. */
++    void choose(Runnable chosen) {
++        PackageManager packages = mContext.getPackageManager();
++        // Apps with a start screen, and apps that were installed later even without one (a
++        // service, a voice assistant).
++        Map<String, ApplicationInfo> found = new TreeMap<>();
++        for (ResolveInfo info : packages.queryIntentActivities(
++                new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) {
++            found.put(info.activityInfo.packageName, info.activityInfo.applicationInfo);
++        }
++        for (ApplicationInfo info : packages.getInstalledApplications(0)) {
++            if (isInstalledLater(info)) found.put(info.packageName, info);
++        }
++        List<ApplicationInfo> apps = new ArrayList<>(found.values());
++        Map<String, String> labels = new TreeMap<>();
++        for (ApplicationInfo info : apps) {
++            labels.put(info.packageName, info.loadLabel(packages).toString());
++        }
++        apps.sort(Comparator.comparing((ApplicationInfo info) -> !isInstalledLater(info))
++                .thenComparing(info -> labels.get(info.packageName), String.CASE_INSENSITIVE_ORDER));
++
++        new AlertDialog.Builder(mContext)
++                .setTitle(R.string.debug_panel_choose)
++                .setAdapter(new ArrayAdapter<ApplicationInfo>(mContext,
++                        R.layout.debug_panel_app, R.id.debug_panel_app_name, apps) {
++                    @Override
++                    public View getView(int position, View convertView, ViewGroup parent) {
++                        View row = super.getView(position, convertView, parent);
++                        ApplicationInfo info = getItem(position);
++                        ((TextView) row.findViewById(R.id.debug_panel_app_name))
++                                .setText(labels.get(info.packageName));
++                        ((TextView) row.findViewById(R.id.debug_panel_app_package))
++                                .setText(info.packageName);
++                        return row;
++                    }
++                }, (dialog, which) -> {
++                    mPreferences.edit().putString(KEY_PACKAGE, apps.get(which).packageName).apply();
++                    chosen.run();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .setNeutralButton(R.string.debug_panel_choose_none, (dialog, which) -> {
++                    mPreferences.edit().remove(KEY_PACKAGE).apply();
++                    chosen.run();
++                })
++                .show();
++    }
++
++    private static boolean isInstalledLater(ApplicationInfo info) {
++        return (info.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
++    }
++
++    private void toast(String text) {
++        Toast.makeText(mContext, text, Toast.LENGTH_LONG).show();
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugAppWatcher.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugAppWatcher.java
+new file mode 100644
+index 0000000..5bb8331
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugAppWatcher.java
+@@ -0,0 +1,143 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.content.Context;
++import android.content.pm.PackageInfo;
++import android.content.pm.PackageManager;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.SystemClock;
++
++import java.io.IOException;
++
++/** Looks every two seconds how the app under test is, on a thread of its own. */
++final class DebugAppWatcher implements AutoCloseable {
++    private static final int EVERY_MS = 2000;
++    private static final int CRASHES_EVERY_MS = 10000;
++
++    /** What is known about the app at one moment. */
++    static final class State {
++        boolean helper;
++        boolean installed;
++        int uid = -1;
++        String version = "";
++        int processes;
++        long memoryKb;
++        int load = -1;
++        DebugText.Crash crash;
++    }
++
++    interface Listener {
++        void onState(State state);
++    }
++
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final PackageManager mPackages;
++    private final int mUserId;
++    private final String mPackage;
++    private final Listener mListener;
++    private final Object mLock = new Object();
++    private boolean mClosed;
++
++    DebugAppWatcher(Context context, String packageName, Listener listener) {
++        mPackages = context.getPackageManager();
++        mUserId = context.getUserId();
++        mPackage = packageName;
++        mListener = listener;
++        new Thread(this::run, "DebugAppWatcher").start();
++    }
++
++    @Override
++    public void close() {
++        synchronized (mLock) {
++            mClosed = true;
++            mLock.notifyAll();
++        }
++    }
++
++    private void run() {
++        DebugHelper helper = null;
++        DebugText.Stat last = null;
++        DebugText.Crash crash = null;
++        long crashesAsked = 0;
++        int uidBefore = -1;
++        while (true) {
++            State state = new State();
++            try {
++                PackageInfo info = mPackages.getPackageInfo(mPackage, 0);
++                state.installed = true;
++                state.uid = info.applicationInfo.uid;
++                state.version = info.versionName == null ? "" : info.versionName;
++            } catch (PackageManager.NameNotFoundException e) {
++                last = null;
++            }
++            if (state.uid != uidBefore) {       // installed anew: another app, as far as this goes
++                last = null;
++                crash = null;
++                crashesAsked = 0;
++                uidBefore = state.uid;
++            }
++            try {
++                if (helper == null) helper = new DebugHelper();
++                state.helper = true;
++                if (state.installed) {
++                    helper.send("stat " + state.uid);
++                    DebugText.Stat stat = DebugText.Stat.parse(helper.readLine());
++                    if (stat == null) throw new IOException("no answer");
++                    state.processes = stat.processes;
++                    state.memoryKb = stat.memoryKb;
++                    state.load = stat.loadSince(last);
++                    boolean restarted = last != null && last.pid != stat.pid;
++                    last = stat;
++                    long now = SystemClock.elapsedRealtime();
++                    if (restarted || crashesAsked == 0 || now - crashesAsked > CRASHES_EVERY_MS) {
++                        crash = DebugText.Crash.newest(DebugHelper.ask("exits " + mPackage), mUserId);
++                        crashesAsked = now;
++                    }
++                    state.crash = crash;
++                }
++            } catch (IOException e) {
++                state.helper = false;
++                last = null;
++                if (helper != null) helper.close();
++                helper = null;
++            }
++            synchronized (mLock) {
++                if (!mClosed) {
++                    mMain.post(() -> deliver(state));
++                    try {
++                        mLock.wait(EVERY_MS);
++                    } catch (InterruptedException e) {
++                        mClosed = true;
++                    }
++                }
++                if (mClosed) {
++                    if (helper != null) helper.close();
++                    return;
++                }
++            }
++        }
++    }
++
++    private void deliver(State state) {
++        synchronized (mLock) {
++            if (mClosed) return;
++        }
++        mListener.onState(state);
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardFragment.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardFragment.java
+new file mode 100644
+index 0000000..f0bc49b
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardFragment.java
+@@ -0,0 +1,281 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.content.Intent;
++import android.content.res.Configuration;
++import android.os.Bundle;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.format.DateFormat;
++import android.text.style.ForegroundColorSpan;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.ImageView;
++import android.widget.TextView;
++
++import androidx.constraintlayout.widget.ConstraintLayout;
++import androidx.fragment.app.Fragment;
++import androidx.recyclerview.widget.LinearLayoutManager;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.car.carlauncher.R;
++import com.android.car.carlauncher.homescreen.HomeCardInterface;
++
++import java.util.List;
++
++/**
++ * The debug panel: the app under test above, its warnings and errors below. With the button in its
++ * corner it shrinks to a bar with the app's state, and the audio card has the rest of the column.
++ * It works only while the home screen can be seen.
++ */
++public class DebugCardFragment extends Fragment implements HomeCardInterface.View {
++    private static final String SEPARATOR = " · ";
++    private static final int KEEP_LINES = 300;
++    /** How far back in the log the panel looks. The log screen has all of it. */
++    private static final int LOG_LINES_BACK = 20000;
++
++    private DebugApp mApp;
++    private DebugAppWatcher mWatcher;
++    private DebugLogStream mStream;
++    private int mStreamUid;
++
++    private View mBody;
++    private View mButtons;
++    private ImageView mIcon;
++    private TextView mName;
++    private TextView mStatus;
++    private TextView mSwitch;
++    private TextView mCrash;
++    private TextView mLogTitle;
++    private RecyclerView mLog;
++    private DebugLogAdapter mAdapter;
++
++    @Override
++    public View onCreateView(LayoutInflater inflater, ViewGroup container, Bundle saved) {
++        return inflater.inflate(R.layout.debug_panel_card, container, false);
++    }
++
++    @Override
++    public void onViewCreated(View view, Bundle saved) {
++        super.onViewCreated(view, saved);
++        mApp = new DebugApp(requireActivity());
++        mBody = view.findViewById(R.id.debug_panel_body);
++        mButtons = view.findViewById(R.id.debug_panel_buttons);
++        mIcon = view.findViewById(R.id.debug_panel_icon);
++        mName = view.findViewById(R.id.debug_panel_name);
++        mStatus = view.findViewById(R.id.debug_panel_status);
++        mSwitch = view.findViewById(R.id.debug_panel_switch);
++        mCrash = view.findViewById(R.id.debug_panel_crash);
++        mLogTitle = view.findViewById(R.id.debug_panel_log_title);
++        mLog = view.findViewById(R.id.debug_panel_log);
++        mAdapter = new DebugLogAdapter(requireContext(), KEEP_LINES, /* linesPerEntry= */ 3,
++                /* stackFrames= */ false);
++        mLog.setLayoutManager(new LinearLayoutManager(requireContext()));
++        mLog.setItemAnimator(null);
++        mLog.setAdapter(mAdapter);
++        // The line about the last crash comes and goes, and takes its height from the list.
++        mLog.addOnLayoutChangeListener((v, l, top, r, bottom, oldL, oldTop, oldR, oldBottom) -> {
++            if (bottom - top != oldBottom - oldTop) mLog.post(this::toEnd);
++        });
++
++        view.findViewById(R.id.debug_panel_header).setOnClickListener(v -> {
++            if (mApp.isPanelSmall()) {
++                resize(false);
++            } else {
++                mApp.choose(this::watch);
++            }
++        });
++        mSwitch.setOnClickListener(v -> resize(!mApp.isPanelSmall()));
++        view.findViewById(R.id.debug_panel_restart).setOnClickListener(v -> mApp.restart());
++        view.findViewById(R.id.debug_panel_stop).setOnClickListener(v -> mApp.stop());
++        view.findViewById(R.id.debug_panel_clear).setOnClickListener(v -> mApp.clearData());
++        view.findViewById(R.id.debug_panel_open_log).setOnClickListener(v -> openLog());
++        mCrash.setOnClickListener(v -> openLog());
++        applySize();
++    }
++
++    @Override
++    public void onStart() {
++        super.onStart();
++        watch();
++    }
++
++    @Override
++    public void onStop() {
++        super.onStop();
++        stopWatching();
++    }
++
++    /**
++     * Day and night: the home screen stays and sets its cards up again, both of them large. A new
++     * view has the new colours and takes its share of the column again.
++     */
++    @Override
++    public void onConfigurationChanged(Configuration configuration) {
++        super.onConfigurationChanged(configuration);
++        View view = getView();
++        if (view == null) return;
++        view.post(() -> {
++            if (!isAdded()) return;
++            getParentFragmentManager().beginTransaction().detach(this).commitNowAllowingStateLoss();
++            getParentFragmentManager().beginTransaction().attach(this).commitNowAllowingStateLoss();
++        });
++    }
++
++    @Override
++    public void hideCard() {
++        requireView().setVisibility(View.GONE);
++    }
++
++    @Override
++    public Fragment getFragment() {
++        return this;
++    }
++
++    private void openLog() {
++        startActivity(new Intent(requireContext(), DebugLogActivity.class)
++                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
++    }
++
++    private void resize(boolean small) {
++        mApp.setPanelSmall(small);
++        applySize();
++        watch();
++    }
++
++    /** Shares the column between this panel (R.id.top_card) and the audio card below it. */
++    private void applySize() {
++        boolean small = mApp.isPanelSmall();
++        mBody.setVisibility(small ? View.GONE : View.VISIBLE);
++        mSwitch.setText(small ? R.string.debug_panel_to_debug : R.string.debug_panel_to_media);
++        View own = requireActivity().findViewById(R.id.top_card);
++        View audio = requireActivity().findViewById(R.id.bottom_card);
++        if (own == null || audio == null) return;
++        audio.setVisibility(small ? View.VISIBLE : View.GONE);
++        if (own.getLayoutParams() instanceof ConstraintLayout.LayoutParams) {
++            ConstraintLayout.LayoutParams layout =
++                    (ConstraintLayout.LayoutParams) own.getLayoutParams();
++            layout.height = small
++                    ? getResources().getDimensionPixelSize(R.dimen.debug_panel_small_height) : 0;
++            layout.bottomMargin = small
++                    ? getResources().getDimensionPixelSize(R.dimen.main_screen_widget_margin) : 0;
++            own.setLayoutParams(layout);
++        }
++    }
++
++    private void stopWatching() {
++        if (mWatcher != null) mWatcher.close();
++        if (mStream != null) mStream.close();
++        mWatcher = null;
++        mStream = null;
++    }
++
++    /** Starts over with the app that is chosen now. */
++    private void watch() {
++        stopWatching();
++        mAdapter.clear();
++        mStreamUid = -1;
++        boolean chosen = !mApp.getPackage().isEmpty();
++        mButtons.setVisibility(chosen ? View.VISIBLE : View.GONE);
++        mCrash.setVisibility(View.GONE);
++        mIcon.setImageDrawable(chosen ? mApp.getIcon() : null);
++        mIcon.setVisibility(chosen ? View.VISIBLE : View.GONE);
++        mLogTitle.setText(chosen ? R.string.debug_panel_log_app : R.string.debug_panel_log_all);
++        if (chosen) {
++            mName.setText(mApp.getLabel());
++            mStatus.setText("");
++            mWatcher = new DebugAppWatcher(requireContext(), mApp.getPackage(), this::show);
++        } else {
++            mName.setText(R.string.debug_panel_choose);
++            mStatus.setText(R.string.debug_panel_choose_hint);
++            read("log all E 5000");
++        }
++    }
++
++    private void read(String request) {
++        if (mStream != null) mStream.close();
++        mStream = null;
++        mAdapter.clear();
++        if (mApp.isPanelSmall()) return;
++        mStream = new DebugLogStream(request, KEEP_LINES, new DebugLogStream.Listener() {
++            @Override
++            public void onLines(List<DebugText.LogLine> lines, boolean restarted) {
++                boolean follow = restarted || DebugLogAdapter.isAtEnd(mLog);
++                if (mAdapter.add(lines, restarted) && follow) toEnd();
++            }
++
++            @Override
++            public void onNoHelper() {
++                mLogTitle.setText(R.string.debug_panel_no_helper);
++            }
++        });
++    }
++
++    private void toEnd() {
++        if (mAdapter.getItemCount() > 0) mLog.scrollToPosition(mAdapter.getItemCount() - 1);
++    }
++
++    private void show(DebugAppWatcher.State state) {
++        if (state.uid != mStreamUid) {
++            // First answer, or the app was installed anew and has another user id.
++            mStreamUid = state.uid;
++            mName.setText(mApp.getLabel());
++            mIcon.setImageDrawable(mApp.getIcon());
++            if (state.installed) {
++                read("log " + state.uid + " " + mApp.getPackage() + " W " + LOG_LINES_BACK);
++            }
++        }
++        if (state.helper) mLogTitle.setText(R.string.debug_panel_log_app);
++
++        SpannableStringBuilder text = new SpannableStringBuilder();
++        if (!state.installed) {
++            text.append(getString(R.string.debug_panel_not_installed));
++        } else if (state.helper && state.processes == 0) {
++            text.append(getString(R.string.debug_panel_not_running));
++        } else if (state.helper) {
++            text.append("● ", new ForegroundColorSpan(
++                    requireContext().getColor(DebugLogAdapter.isDark(requireContext())
++                            ? R.color.debug_panel_running_on_dark
++                            : R.color.debug_panel_running_on_light)),
++                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++            text.append(getString(R.string.debug_panel_running, state.memoryKb / 1024));
++            if (state.load >= 0) {
++                text.append(SEPARATOR).append(getString(R.string.debug_panel_load, state.load));
++            }
++        }
++        if (state.installed && !state.version.isEmpty()) {
++            text.append(text.length() > 0 ? SEPARATOR : "").append(state.version);
++        }
++        mStatus.setText(text);
++
++        mCrash.setVisibility(state.installed && state.helper ? View.VISIBLE : View.GONE);
++        if (state.crash == null) {
++            mCrash.setText(R.string.debug_panel_no_crash);
++            mCrash.setTextColor(DebugLogAdapter.color(requireContext(),
++                    R.attr.oemColorOnSurfaceVariant));
++        } else {
++            String today = DateFormat.format("yyyy-MM-dd", System.currentTimeMillis()).toString();
++            String when = state.crash.date.equals(today)
++                    ? state.crash.time : state.crash.date + " " + state.crash.time;
++            mCrash.setText(getString(state.crash.reason == 6
++                    ? R.string.debug_panel_last_hang : R.string.debug_panel_last_crash, when));
++            mCrash.setTextColor(DebugLogAdapter.color(requireContext(), R.attr.oemColorError));
++        }
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardModule.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardModule.java
+new file mode 100644
+index 0000000..b257c5f
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugCardModule.java
+@@ -0,0 +1,62 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.content.Context;
++import android.os.SystemProperties;
++
++import androidx.lifecycle.ViewModelProvider;
++
++import com.android.car.carlauncher.R;
++import com.android.car.carlauncher.homescreen.HomeCardInterface;
++import com.android.car.carlauncher.homescreen.HomeCardModule;
++import com.android.car.internal.common.UserHelperLite;
++
++/**
++ * The debug panel of the home screen: the app under test and its log, in the place above the
++ * audio card. The two share the column; {@link DebugCardFragment} decides which of them is large.
++ */
++public class DebugCardModule implements HomeCardModule {
++    private static final String PROPERTY = "debug.carlauncher.debug_panel";
++
++    private final DebugCardFragment mView = new DebugCardFragment();
++
++    /** Off unless the product (or a tester, with setprop) switches it on. */
++    public static boolean isEnabled(Context context) {
++        return SystemProperties.getBoolean(PROPERTY, false)
++                && !UserHelperLite.isHeadlessSystemUser(context.getUserId());
++    }
++
++    @Override
++    public void setViewModelProvider(ViewModelProvider viewModelProvider) {
++    }
++
++    @Override
++    public int getCardResId() {
++        return R.id.top_card;
++    }
++
++    @Override
++    public HomeCardInterface.Presenter getCardPresenter() {
++        return null;
++    }
++
++    @Override
++    public HomeCardInterface.View getCardView() {
++        return mView;
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugHelper.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugHelper.java
+new file mode 100644
+index 0000000..ccfb957
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugHelper.java
+@@ -0,0 +1,90 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.net.LocalSocket;
++import android.net.LocalSocketAddress;
++
++import java.io.BufferedReader;
++import java.io.IOException;
++import java.io.InputStreamReader;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * A connection to the helper service of the device, which reads what an app may not: the log, and
++ * the processes of other apps. The requests are listed in the service's source
++ * (device/x86_64_pc/tm1709_car/debugpanel/debugpanel.cpp). Not for the main thread.
++ */
++final class DebugHelper implements AutoCloseable {
++    private static final String SOCKET = "car_debug_panel";
++
++    private final LocalSocket mSocket = new LocalSocket();
++    private final BufferedReader mReader;
++
++    DebugHelper() throws IOException {
++        try {
++            mSocket.connect(new LocalSocketAddress(SOCKET, LocalSocketAddress.Namespace.ABSTRACT));
++            mReader = new BufferedReader(
++                    new InputStreamReader(mSocket.getInputStream(), StandardCharsets.UTF_8));
++        } catch (IOException e) {
++            close();
++            throw e;
++        }
++    }
++
++    void send(String request) throws IOException {
++        mSocket.getOutputStream().write((request + "\n").getBytes(StandardCharsets.UTF_8));
++    }
++
++    /** The next line, or null when the helper closed the connection. */
++    String readLine() throws IOException {
++        return mReader.readLine();
++    }
++
++    boolean hasMore() throws IOException {
++        return mReader.ready();
++    }
++
++    /** Sends one request and returns everything that comes back. */
++    static List<String> ask(String request) throws IOException {
++        try (DebugHelper helper = new DebugHelper()) {
++            helper.send(request);
++            List<String> lines = new ArrayList<>();
++            for (String line; (line = helper.readLine()) != null; ) {
++                lines.add(line);
++            }
++            return lines;
++        }
++    }
++
++    /** May be called from any thread; a read that waits in another one returns. */
++    @Override
++    public void close() {
++        try {
++            mSocket.shutdownInput();
++        } catch (IOException e) {
++            // it was not connected
++        }
++        try {
++            mSocket.close();
++        } catch (IOException e) {
++            // nothing left to do
++        }
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogActivity.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogActivity.java
+new file mode 100644
+index 0000000..289064f
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogActivity.java
+@@ -0,0 +1,313 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.content.BroadcastReceiver;
++import android.content.ContentValues;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.PackageManager;
++import android.net.Uri;
++import android.os.Bundle;
++import android.provider.MediaStore;
++import android.text.Editable;
++import android.text.TextWatcher;
++import android.text.format.DateFormat;
++import android.util.Log;
++import android.view.View;
++import android.widget.EditText;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import androidx.annotation.Nullable;
++import androidx.fragment.app.FragmentActivity;
++import androidx.recyclerview.widget.LinearLayoutManager;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.car.carlauncher.R;
++
++import java.io.IOException;
++import java.io.OutputStream;
++import java.io.OutputStreamWriter;
++import java.io.Writer;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.List;
++
++/** The log on the whole screen: of the app under test or of everything, by level and by text. */
++public class DebugLogActivity extends FragmentActivity {
++    private static final String TAG = "DebugPanel";
++    private static final int KEEP_LINES = 20000;
++    private static final String STATE_ALL = "all";
++    private static final String STATE_LEVEL = "level";
++    private static final String[] LEVEL_NAMES = {"Verbose", "Debug", "Info", "Warning", "Error"};
++
++    private DebugApp mApp;
++    private DebugLogStream mStream;
++    /** The user id that mStream asks for; -1: everything. */
++    private int mStreamUid = -1;
++    private DebugLogAdapter mAdapter;
++    private RecyclerView mList;
++    private TextView mScope;
++    private TextView mLevel;
++    private TextView mPause;
++    private TextView mState;
++    private boolean mAll;
++    private int mLevelIndex;
++    private boolean mPaused;
++    /** What arrived while the list was paused. */
++    private final List<DebugText.LogLine> mWaiting = new ArrayList<>();
++    /** The helper started anew meanwhile: what waits replaces the list. */
++    private boolean mWaitingReplaces;
++
++    /** An app that is removed and installed again gets another user id. */
++    private final BroadcastReceiver mInstalled = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            Uri data = intent.getData();
++            if (data != null && mApp.getPackage().equals(data.getSchemeSpecificPart())) {
++                followApp();
++            }
++        }
++    };
++
++    @Override
++    protected void onCreate(@Nullable Bundle saved) {
++        super.onCreate(saved);
++        getTheme().applyStyle(R.style.CarLauncherActivityThemeOverlay, true);
++        setContentView(R.layout.debug_panel_log_screen);
++        mApp = new DebugApp(this);
++        mAll = mApp.getPackage().isEmpty();
++        mLevelIndex = mAll ? DebugText.LEVELS.indexOf('I') : 0;
++        if (saved != null) {
++            mAll |= saved.getBoolean(STATE_ALL);
++            mLevelIndex = saved.getInt(STATE_LEVEL);
++        }
++        mList = findViewById(R.id.debug_panel_log);
++        mScope = findViewById(R.id.debug_panel_scope);
++        mLevel = findViewById(R.id.debug_panel_level);
++        mPause = findViewById(R.id.debug_panel_pause);
++        mState = findViewById(R.id.debug_panel_state);
++        mAdapter = new DebugLogAdapter(this, KEEP_LINES, /* linesPerEntry= */ 20,
++                /* stackFrames= */ true);
++        mList.setLayoutManager(new LinearLayoutManager(this));
++        mList.setItemAnimator(null);
++        mList.setAdapter(mAdapter);
++        mAdapter.setLevel(DebugText.LEVELS.charAt(mLevelIndex));
++
++        findViewById(R.id.debug_panel_back).setOnClickListener(v -> finish());
++        mScope.setOnClickListener(v -> {
++            if (mApp.getPackage().isEmpty()) return;
++            setAll(!mAll);
++            read();
++        });
++        mLevel.setOnClickListener(v -> {
++            mLevelIndex = (mLevelIndex + 1) % LEVEL_NAMES.length;
++            mAdapter.setLevel(DebugText.LEVELS.charAt(mLevelIndex));
++            toEnd();
++            showState();
++        });
++        mPause.setOnClickListener(v -> {
++            if (mPaused && mStream == null) {
++                // Nothing is read: the screen was left and opened again, or the app was installed
++                // anew. The log has what was written meanwhile.
++                read();
++                return;
++            }
++            mPaused = !mPaused;
++            if (!mPaused) {
++                mAdapter.add(mWaiting, mWaitingReplaces);
++                mWaiting.clear();
++                mWaitingReplaces = false;
++                toEnd();
++            }
++            showState();
++        });
++        findViewById(R.id.debug_panel_empty).setOnClickListener(v -> {
++            mWaiting.clear();
++            mWaitingReplaces = false;
++            mAdapter.clear();
++            showState();
++        });
++        findViewById(R.id.debug_panel_save).setOnClickListener(v -> save());
++        ((EditText) findViewById(R.id.debug_panel_filter)).addTextChangedListener(
++                new TextWatcher() {
++                    @Override
++                    public void beforeTextChanged(CharSequence s, int start, int count, int after) {
++                    }
++
++                    @Override
++                    public void onTextChanged(CharSequence s, int start, int before, int count) {
++                    }
++
++                    @Override
++                    public void afterTextChanged(Editable text) {
++                        mAdapter.setText(text.toString());
++                        toEnd();
++                        showState();
++                    }
++                });
++    }
++
++    @Override
++    protected void onSaveInstanceState(Bundle state) {
++        super.onSaveInstanceState(state);
++        state.putBoolean(STATE_ALL, mAll);
++        state.putInt(STATE_LEVEL, mLevelIndex);
++    }
++
++    @Override
++    protected void onStart() {
++        super.onStart();
++        IntentFilter installed = new IntentFilter(Intent.ACTION_PACKAGE_ADDED);
++        installed.addDataScheme("package");
++        registerReceiver(mInstalled, installed, Context.RECEIVER_NOT_EXPORTED);
++        // Coming back to a list that was paused leaves it as it was; "Continue" reads again.
++        if (mPaused && mAdapter.getItemCount() > 0) return;
++        read();
++    }
++
++    @Override
++    protected void onStop() {
++        super.onStop();
++        unregisterReceiver(mInstalled);
++        closeStream();
++    }
++
++    private void closeStream() {
++        if (mStream != null) mStream.close();
++        mStream = null;
++    }
++
++    /**
++     * One app is shown from Verbose, everything from Info: below Info the whole system writes a
++     * line for almost every picture it draws, this screen's own pictures included.
++     */
++    private void setAll(boolean all) {
++        mAll = all;
++        mLevelIndex = all ? DebugText.LEVELS.indexOf('I') : 0;
++        mAdapter.setLevel(DebugText.LEVELS.charAt(mLevelIndex));
++    }
++
++    /** The app under test was installed: under another user id its lines need a new request. */
++    private void followApp() {
++        if (mAll) return;
++        int uid;
++        try {
++            uid = getPackageManager().getPackageUid(mApp.getPackage(), 0);
++        } catch (PackageManager.NameNotFoundException e) {
++            return;
++        }
++        if (uid == mStreamUid) return;
++        if (mPaused) {
++            closeStream();      // the list stays as it is; "Continue" reads again
++        } else {
++            read();
++        }
++    }
++
++    private void read() {
++        closeStream();
++        mPaused = false;
++        mWaiting.clear();
++        mWaitingReplaces = false;
++        mAdapter.clear();
++        String request = "log all V " + KEEP_LINES;
++        mStreamUid = -1;
++        if (!mAll) {
++            try {
++                mStreamUid = getPackageManager().getPackageUid(mApp.getPackage(), 0);
++                request = "log " + mStreamUid + " " + mApp.getPackage() + " V 0";
++            } catch (PackageManager.NameNotFoundException e) {
++                // No such app (any more): everything, from the level that "All apps" starts at.
++                setAll(true);
++            }
++        }
++        showState();
++        mStream = new DebugLogStream(request, KEEP_LINES, new DebugLogStream.Listener() {
++            @Override
++            public void onLines(List<DebugText.LogLine> lines, boolean restarted) {
++                if (mPaused) {
++                    if (restarted) {
++                        mWaiting.clear();
++                        mWaitingReplaces = true;
++                    }
++                    mWaiting.addAll(lines);
++                    if (mWaiting.size() > KEEP_LINES) {
++                        mWaiting.subList(0, mWaiting.size() - KEEP_LINES).clear();
++                    }
++                } else {
++                    boolean follow = restarted || DebugLogAdapter.isAtEnd(mList);
++                    if (!mAdapter.add(lines, restarted)) return;
++                    if (follow) toEnd();
++                }
++                showState();
++            }
++
++            @Override
++            public void onNoHelper() {
++                mState.setText(R.string.debug_panel_no_helper);
++            }
++        });
++    }
++
++    private void toEnd() {
++        if (mAdapter.getItemCount() > 0) mList.scrollToPosition(mAdapter.getItemCount() - 1);
++    }
++
++    private void showState() {
++        mScope.setText(mAll ? getString(R.string.debug_panel_scope_all) : mApp.getLabel());
++        mLevel.setText(getString(R.string.debug_panel_level, LEVEL_NAMES[mLevelIndex]));
++        mPause.setText(mPaused ? R.string.debug_panel_resume : R.string.debug_panel_pause);
++        mState.setText(mPaused
++                ? getString(R.string.debug_panel_lines_paused, mAdapter.getItemCount(), mWaiting.size())
++                : getString(R.string.debug_panel_lines, mAdapter.getItemCount()));
++    }
++
++    /** Writes the lines that the list shows into a file in Download. */
++    private void save() {
++        List<DebugText.LogLine> lines = new ArrayList<>(mAdapter.getShown());
++        String name = "log-" + (mAll ? "all" : mApp.getPackage())
++                + DateFormat.format("-yyyyMMdd-HHmmss", System.currentTimeMillis()) + ".txt";
++        new Thread(() -> {
++            boolean done = false;
++            ContentValues values = new ContentValues();
++            values.put(MediaStore.Downloads.DISPLAY_NAME, name);
++            values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
++            Uri file = null;
++            try {
++                file = getContentResolver().insert(
++                        MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
++                try (OutputStream out = getContentResolver().openOutputStream(file);
++                        Writer writer = new OutputStreamWriter(out, StandardCharsets.UTF_8)) {
++                    for (DebugText.LogLine line : lines) {
++                        writer.write(line.raw);
++                        writer.write('\n');
++                    }
++                }
++                done = true;
++            } catch (IOException | RuntimeException e) {
++                Log.w(TAG, "Cannot write " + name, e);
++                if (file != null) getContentResolver().delete(file, null);
++            }
++            String text = done ? getString(R.string.debug_panel_saved, name)
++                    : getString(R.string.debug_panel_failed);
++            runOnUiThread(() -> Toast.makeText(this, text, Toast.LENGTH_LONG).show());
++        }, "DebugPanelSave").start();
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogAdapter.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogAdapter.java
+new file mode 100644
+index 0000000..e3ead13
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogAdapter.java
+@@ -0,0 +1,180 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.content.Context;
++import android.graphics.Color;
++import android.text.SpannableStringBuilder;
++import android.text.Spanned;
++import android.text.style.ForegroundColorSpan;
++import android.util.TypedValue;
++import android.view.LayoutInflater;
++import android.view.ViewGroup;
++import android.widget.TextView;
++
++import androidx.annotation.NonNull;
++import androidx.recyclerview.widget.LinearLayoutManager;
++import androidx.recyclerview.widget.RecyclerView;
++
++import com.android.car.carlauncher.R;
++
++import java.util.ArrayList;
++import java.util.List;
++
++/** Log lines in a list: the last ones that pass the level and the text asked for. */
++final class DebugLogAdapter extends RecyclerView.Adapter<DebugLogAdapter.Holder> {
++    private final int mKeep;
++    private final int mLinesPerEntry;
++    private final boolean mStackFrames;
++    private final int mErrorColor;
++    private final int mWarningColor;
++    private final int mFaintColor;
++
++    private final List<DebugText.LogLine> mAll = new ArrayList<>();
++    private final List<DebugText.LogLine> mShown = new ArrayList<>();
++    private char mLevel = 'V';
++    private String mText = "";
++
++    static final class Holder extends RecyclerView.ViewHolder {
++        Holder(TextView view) {
++            super(view);
++        }
++    }
++
++    /**
++     * @param keep         how many lines are kept
++     * @param linesPerEntry an entry longer than this ends in an ellipsis
++     * @param stackFrames  false: without the call stacks, so that of a crash the lines that say
++     *                     what went wrong stay in view
++     */
++    DebugLogAdapter(Context context, int keep, int linesPerEntry, boolean stackFrames) {
++        mStackFrames = stackFrames;
++        mKeep = keep;
++        mLinesPerEntry = linesPerEntry;
++        mErrorColor = color(context, R.attr.oemColorError);
++        mFaintColor = color(context, R.attr.oemColorOnSurfaceVariant);
++        mWarningColor = context.getColor(isDark(context)
++                ? R.color.debug_panel_warning_on_dark : R.color.debug_panel_warning_on_light);
++    }
++
++    static int color(Context context, int attribute) {
++        TypedValue value = new TypedValue();
++        context.getTheme().resolveAttribute(attribute, value, true);
++        return value.resourceId != 0 ? context.getColor(value.resourceId) : value.data;
++    }
++
++    /** True if the theme has light text on dark surfaces. */
++    static boolean isDark(Context context) {
++        return Color.luminance(color(context, R.attr.oemColorOnSurface)) > 0.5f;
++    }
++
++    void setLevel(char level) {
++        mLevel = level;
++        filter();
++    }
++
++    void setText(String text) {
++        mText = text.trim().toLowerCase(java.util.Locale.ROOT);
++        filter();
++    }
++
++    void clear() {
++        mAll.clear();
++        filter();
++    }
++
++    /**
++     * Adds lines at the end and drops the oldest ones. False if nothing of it can be seen: then
++     * nothing must be drawn, because drawing writes lines into the log itself (the display
++     * driver, the rotary service), and the log would feed on being looked at.
++     */
++    boolean add(List<DebugText.LogLine> lines, boolean replace) {
++        int shown = mShown.size();
++        if (replace) {
++            mAll.clear();
++            mShown.clear();
++        }
++        mAll.addAll(lines);
++        for (DebugText.LogLine line : lines) {
++            if (passes(line)) mShown.add(line);
++        }
++        boolean changed = replace || mShown.size() != shown;
++        trim(mAll);
++        trim(mShown);
++        if (changed) notifyDataSetChanged();
++        return changed;
++    }
++
++    List<DebugText.LogLine> getShown() {
++        return mShown;
++    }
++
++    private void trim(List<DebugText.LogLine> lines) {
++        if (lines.size() > mKeep) lines.subList(0, lines.size() - mKeep).clear();
++    }
++
++    private boolean passes(DebugText.LogLine line) {
++        return line.isAtLeast(mLevel) && line.contains(mText)
++                && (mStackFrames || !line.isStackFrame());
++    }
++
++    private void filter() {
++        mShown.clear();
++        for (DebugText.LogLine line : mAll) {
++            if (passes(line)) mShown.add(line);
++        }
++        notifyDataSetChanged();
++    }
++
++    /** True if the list stands at its end, where it then follows new lines. */
++    static boolean isAtEnd(RecyclerView list) {
++        LinearLayoutManager layout = (LinearLayoutManager) list.getLayoutManager();
++        return layout.findLastVisibleItemPosition() >= layout.getItemCount() - 2;
++    }
++
++    @NonNull
++    @Override
++    public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
++        TextView view = (TextView) LayoutInflater.from(parent.getContext())
++                .inflate(R.layout.debug_panel_log_line, parent, false);
++        view.setMaxLines(mLinesPerEntry);
++        return new Holder(view);
++    }
++
++    @Override
++    public void onBindViewHolder(@NonNull Holder holder, int position) {
++        DebugText.LogLine line = mShown.get(position);
++        SpannableStringBuilder text = new SpannableStringBuilder();
++        text.append(line.time, new ForegroundColorSpan(mFaintColor),
++                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        text.append(" ");
++        String what = line.level + " " + line.tag + ": " + line.message;
++        if (line.isAtLeast('W')) {
++            text.append(what, new ForegroundColorSpan(
++                    line.isAtLeast('E') ? mErrorColor : mWarningColor),
++                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
++        } else {
++            text.append(what);
++        }
++        ((TextView) holder.itemView).setText(text);
++    }
++
++    @Override
++    public int getItemCount() {
++        return mShown.size();
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogStream.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogStream.java
+new file mode 100644
+index 0000000..1cd92df
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugLogStream.java
+@@ -0,0 +1,137 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import android.os.Handler;
++import android.os.Looper;
++
++import java.io.IOException;
++import java.util.ArrayList;
++import java.util.List;
++
++/**
++ * The running log, read on a thread of its own and handed to the main thread in portions. When the
++ * connection ends (the helper was restarted) it starts again from the beginning.
++ */
++final class DebugLogStream implements AutoCloseable {
++    private static final int PORTION_MS = 200;
++    private static final int RETRY_MS = 3000;
++
++    interface Listener {
++        /** New lines, oldest first. {@code restarted}: they replace all earlier ones. */
++        void onLines(List<DebugText.LogLine> lines, boolean restarted);
++
++        /** The helper service does not answer. */
++        void onNoHelper();
++    }
++
++    private final Handler mMain = new Handler(Looper.getMainLooper());
++    private final String mRequest;
++    private final int mMaxLines;
++    private final Listener mListener;
++
++    private final Object mLock = new Object();
++    private List<DebugText.LogLine> mPending = new ArrayList<>();
++    private boolean mRestarted;
++    private boolean mPosted;
++    private boolean mClosed;
++    private DebugHelper mHelper;
++
++    /** @param maxLines more than this many lines in one portion lose their oldest ones */
++    DebugLogStream(String request, int maxLines, Listener listener) {
++        mRequest = request;
++        mMaxLines = maxLines;
++        mListener = listener;
++        new Thread(this::run, "DebugLogStream").start();
++    }
++
++    @Override
++    public void close() {
++        synchronized (mLock) {
++            mClosed = true;
++            mLock.notifyAll();
++            if (mHelper != null) mHelper.close();
++        }
++    }
++
++    private void run() {
++        while (true) {
++            boolean answered = false;
++            try (DebugHelper helper = new DebugHelper()) {
++                synchronized (mLock) {
++                    if (mClosed) return;
++                    mHelper = helper;
++                    mPending.clear();
++                    mRestarted = true;
++                }
++                helper.send(mRequest);
++                answered = true;
++                for (String line; (line = helper.readLine()) != null; ) {
++                    DebugText.LogLine parsed = DebugText.LogLine.parse(line);
++                    if (parsed != null) add(parsed);
++                }
++            } catch (IOException e) {
++                // closed, or no helper: below
++            }
++            synchronized (mLock) {
++                mHelper = null;
++                if (mClosed) return;
++                if (!answered) mMain.post(this::noHelper);
++                try {
++                    mLock.wait(RETRY_MS);
++                } catch (InterruptedException e) {
++                    return;
++                }
++                if (mClosed) return;
++            }
++        }
++    }
++
++    private void add(DebugText.LogLine line) {
++        synchronized (mLock) {
++            mPending.add(line);
++            if (mPending.size() > 2 * mMaxLines) {
++                mPending.subList(0, mPending.size() - mMaxLines).clear();
++            }
++            if (!mPosted) {
++                mPosted = true;
++                mMain.postDelayed(this::deliver, PORTION_MS);
++            }
++        }
++    }
++
++    private void deliver() {
++        List<DebugText.LogLine> lines;
++        boolean restarted;
++        synchronized (mLock) {
++            mPosted = false;
++            if (mClosed) return;
++            lines = mPending;
++            mPending = new ArrayList<>();
++            restarted = mRestarted;
++            mRestarted = false;
++        }
++        mListener.onLines(lines, restarted);
++    }
++
++    private void noHelper() {
++        synchronized (mLock) {
++            if (mClosed) return;
++        }
++        mListener.onNoHelper();
++    }
++}
+diff --git b/app/src/com/android/car/carlauncher/homescreen/debug/DebugText.java b/app/src/com/android/car/carlauncher/homescreen/debug/DebugText.java
+new file mode 100644
+index 0000000..250b3ec
+--- /dev/null
++++ b/app/src/com/android/car/carlauncher/homescreen/debug/DebugText.java
+@@ -0,0 +1,150 @@
++/*
++ * Copyright (C) 2026 The LineageOS Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.car.carlauncher.homescreen.debug;
++
++import java.util.regex.Matcher;
++import java.util.regex.Pattern;
++
++/** The texts that the helper service sends, taken apart. Plain Java, so that a PC can test it. */
++final class DebugText {
++    /** Levels of the log, from the least to the most important. */
++    static final String LEVELS = "VDIWEF";
++
++    private DebugText() {
++    }
++
++    /** One line of {@code logcat -v threadtime -v uid}. */
++    static final class LogLine {
++        private static final Pattern FORMAT = Pattern.compile(
++                "(\\d\\d-\\d\\d) (\\d\\d:\\d\\d:\\d\\d)\\.\\d+\\s+(\\S+)\\s+(\\d+)\\s+(\\d+) ([VDIWEF]) "
++                        + "(.*?)\\s*: (.*)");
++
++        final String raw;
++        final String time;
++        final char level;
++        final String tag;
++        final String message;
++
++        private LogLine(String raw, String time, char level, String tag, String message) {
++            this.raw = raw;
++            this.time = time;
++            this.level = level;
++            this.tag = tag;
++            this.message = message;
++        }
++
++        /** Null for what is not a log entry ("--------- beginning of main", an empty line). */
++        static LogLine parse(String raw) {
++            // A message that is empty leaves "Tag:" or "Tag: " at the end of the line.
++            Matcher m = FORMAT.matcher(raw.endsWith(":") ? raw + " " : raw);
++            if (!m.matches()) return null;
++            return new LogLine(raw, m.group(2), m.group(6).charAt(0), m.group(7), m.group(8));
++        }
++
++        boolean isAtLeast(char minimum) {
++            return LEVELS.indexOf(level) >= LEVELS.indexOf(minimum);
++        }
++
++        /** "at com.example.Main.onCreate(Main.java:12)", a line of an exception's call stack. */
++        boolean isStackFrame() {
++            return message.startsWith("\tat ") || message.startsWith("\t... ");
++        }
++
++        /** True if the line has the text, small and capital letters alike; "" matches all. */
++        boolean contains(String lowerCaseText) {
++            return lowerCaseText.isEmpty() || raw.toLowerCase(java.util.Locale.ROOT)
++                    .contains(lowerCaseText);
++        }
++    }
++
++    /** An answer to "stat": the processes of one user id. */
++    static final class Stat {
++        private static final Pattern FORMAT = Pattern.compile(
++                "procs=(\\d+) pid=(\\d+) pss_kb=(\\d+) ticks=(\\d+) total=(\\d+)");
++
++        final int processes;
++        final int pid;
++        final long memoryKb;
++        final long ticks;
++        final long totalTicks;
++
++        private Stat(Matcher m) {
++            processes = Integer.parseInt(m.group(1));
++            pid = Integer.parseInt(m.group(2));
++            memoryKb = Long.parseLong(m.group(3));
++            ticks = Long.parseLong(m.group(4));
++            totalTicks = Long.parseLong(m.group(5));
++        }
++
++        static Stat parse(String line) {
++            Matcher m = line == null ? null : FORMAT.matcher(line);
++            return m != null && m.matches() ? new Stat(m) : null;
++        }
++
++        /**
++         * The share of the whole machine's processor time since an earlier answer, in percent;
++         * -1 if it cannot be told (first answer, or the app was started again in between).
++         */
++        int loadSince(Stat earlier) {
++            if (earlier == null || earlier.pid != pid || totalTicks <= earlier.totalTicks) return -1;
++            long own = Math.max(0, ticks - earlier.ticks);
++            return (int) Math.min(100, Math.round(100.0 * own / (totalTicks - earlier.totalTicks)));
++        }
++    }
++
++    /** The newest crash in "dumpsys activity exit-info". */
++    static final class Crash {
++        private static final Pattern WHEN = Pattern.compile(
++                "\\s*timestamp=(\\d{4}-\\d\\d-\\d\\d) (\\d\\d:\\d\\d:\\d\\d)\\.\\d+ .* user=(\\d+)");
++        private static final Pattern WHY = Pattern.compile("\\s*process=.* reason=(\\d+) \\(.*");
++
++        final String date;
++        final String time;
++        /** ApplicationExitInfo: 4 exception, 5 native code, 6 not responding, 7 at its start. */
++        final int reason;
++
++        private Crash(String date, String time, int reason) {
++            this.date = date;
++            this.time = time;
++            this.reason = reason;
++        }
++
++        /** Null if no process of the app crashed for this user. */
++        static Crash newest(Iterable<String> lines, int userId) {
++            Crash newest = null;
++            Matcher when = null;
++            for (String line : lines) {
++                Matcher m = WHEN.matcher(line);
++                if (m.matches()) {
++                    when = m;
++                    continue;
++                }
++                m = WHY.matcher(line);
++                if (when == null || !m.matches()) continue;
++                int reason = Integer.parseInt(m.group(1));
++                boolean mine = Integer.parseInt(when.group(3)) == userId;
++                String stamp = when.group(1) + when.group(2);
++                if (mine && reason >= 4 && reason <= 7
++                        && (newest == null || stamp.compareTo(newest.date + newest.time) > 0)) {
++                    newest = new Crash(when.group(1), when.group(2), reason);
++                }
++                when = null;
++            }
++            return newest;
++        }
++    }
++}

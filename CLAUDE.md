@@ -9,7 +9,7 @@ Operations scripts, device configurations and patches, not an application. From 
 | Machine | `AOSP_DEVICE` | Product | State on 2026-12-01 |
 |---|---|---|---|
 | QEMU VM (UEFI, GRUB, virtio) | `virtio_x86_64`, `virtio_x86_64_car` | `aosp_vm_x86_64`, `aosp_virtio_x86_64_car` | Built and booted in November; their build output was removed on 2026-11-29, so each needs a full build |
-| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 18:11 UTC on 2026-12-17, the image that is also for Intel NUCs). The PC product has not been built since 2026-11-14 |
+| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 08:58 UTC on 2026-12-18: the image that is also for Intel NUCs, with the debug panel on the home screen). The PC product has not been built since 2026-11-14 |
 | Tablet, Lenovo Tab P11 LTE | `J606L`, `J606L_car` | `lineage_J606L`, `lineage_J606L_car` | LineageOS products. The tablet runs the car product since 2026-12-01 |
 
 The `aosp_*` products are AOSP products built in the LineageOS tree (stock AOSP apps, LineageOS's framework forks); the `lineage_*` ones are LineageOS products. `*_car` is Android Automotive.
@@ -21,7 +21,7 @@ This file holds what applies to every task. The history (what was built, measure
 | Before working on | Read |
 |---|---|
 | Any build, the sync, memory, what is left in the build output | `docs/notes/build.md` |
-| A patch to the source tree (the list of all thirty-seven) | `docs/notes/patches.md` |
+| A patch to the source tree (the list of all thirty-eight) | `docs/notes/patches.md` |
 | The VM: QEMU's window, GPU address, screenshots, swallowed taps | `docs/notes/vm.md` |
 | The notebook's device folder, GRUB entries, reaching it over adb, the touchpad key | `docs/notes/notebook.md` |
 | Installing a build on the notebook; slots; which build it ran when; a first boot that ends in recovery | `docs/notes/notebook-updates.md` |
@@ -38,6 +38,7 @@ This file holds what applies to every task. The history (what was built, measure
 | The internal hard disk (NTFS), "Android system" in Files | `docs/notes/notebook-hard-disk.md` |
 | Video decoding on the GPU, the FFmpeg codec service, films, AC-3 | `docs/notes/notebook-video.md` |
 | The system monitor in the top bar | `docs/notes/notebook-system-monitor.md` |
+| The debug panel on the home screen (app under test, live log), its service, the log's size | `docs/notes/notebook-debug-panel.md` |
 | The mouse wheel's zoom in Google Maps | `docs/notes/mouse-wheel-zoom.md` |
 | A car product: what it must set, Sound screen, shared storage | `docs/notes/automotive.md` |
 | The map card (white, red), Organic Maps, `car-map.sh` | `docs/notes/car-map.md` |
