@@ -39,3 +39,14 @@ PRODUCT_MODEL := Mi Laptop 15.6 Car
 PRODUCT_VENDOR_PROPERTIES += \
     ro.soc.manufacturer=Intel \
     ro.soc.model=i5-8250U
+
+# The debug panel on the home screen: the app under test and its log, in the media panel's
+# place (patches/packages/apps/Car/Launcher/0002; debugpanel/debugpanel.cpp collects the
+# data; debugpanel/tm1709-debugpanel.rc switches it on, on the notebook only).
+PRODUCT_PACKAGES += \
+    tm1709-debugpanel
+
+# The log reaches further back: 4 MiB for each buffer, where Android has 256 KiB. logd takes
+# the property only on a car build (system/logging/logd/LogSize.cpp).
+PRODUCT_PRODUCT_PROPERTIES += \
+    ro.logd.size=4M

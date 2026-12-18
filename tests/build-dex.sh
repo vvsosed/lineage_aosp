@@ -20,6 +20,7 @@ d8="$OUT/host/linux-x86/bin/d8"
 
 # source (below tests/) : name of the .dex beside it
 all=(
+    notebook/debugpanel/SocketProbe.java:panelprobe.dex
     notebook/hwdec/CodecProbe.java:codecprobe.dex
     notebook/micgain/MicGainProbe.java:micgain.dex
     notebook/mouse-wheel/Pinch.java:pinch.dex

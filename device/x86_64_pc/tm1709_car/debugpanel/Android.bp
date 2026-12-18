@@ -1,0 +1,16 @@
+// The data behind the debug panel of the home screen; debugpanel.cpp explains.
+package {
+    default_applicable_licenses: ["Android-Apache-2.0"],
+}
+
+cc_binary {
+    name: "tm1709-debugpanel",
+    vendor: true,
+    srcs: ["debugpanel.cpp"],
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+    init_rc: ["tm1709-debugpanel.rc"],
+}
