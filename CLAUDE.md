@@ -9,7 +9,7 @@ Operations scripts, device configurations and patches, not an application. From 
 | Machine | `AOSP_DEVICE` | Product | State on 2026-12-01 |
 |---|---|---|---|
 | QEMU VM (UEFI, GRUB, virtio) | `virtio_x86_64`, `virtio_x86_64_car` | `aosp_vm_x86_64`, `aosp_virtio_x86_64_car` | Built and booted in November; their build output was removed on 2026-11-29, so each needs a full build |
-| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 08:58 UTC on 2026-12-18: the image that is also for Intel NUCs, with the debug panel on the home screen). The PC product has not been built since 2026-11-14 |
+| Notebook, Xiaomi Mi Laptop 15.6 | `tm1709`, `tm1709_car` | `aosp_tm1709`, `aosp_tm1709_car` | The notebook runs the car product from its SSD, updated over adb (last build 12:21 UTC on 2026-12-18: the image that is also for Intel NUCs, with the debug panel on the home screen). The PC product has not been built since 2026-11-14 |
 | Tablet, Lenovo Tab P11 LTE | `J606L`, `J606L_car` | `lineage_J606L`, `lineage_J606L_car` | LineageOS products. The tablet runs the car product since 2026-12-01 |
 
 The `aosp_*` products are AOSP products built in the LineageOS tree (stock AOSP apps, LineageOS's framework forks); the `lineage_*` ones are LineageOS products. `*_car` is Android Automotive.
@@ -21,7 +21,7 @@ This file holds what applies to every task. The history (what was built, measure
 | Before working on | Read |
 |---|---|
 | Any build, the sync, memory, what is left in the build output | `docs/notes/build.md` |
-| A patch to the source tree (the list of all thirty-eight) | `docs/notes/patches.md` |
+| A patch to the source tree (the list of all forty) | `docs/notes/patches.md` |
 | The VM: QEMU's window, GPU address, screenshots, swallowed taps | `docs/notes/vm.md` |
 | The notebook's device folder, GRUB entries, reaching it over adb, the touchpad key | `docs/notes/notebook.md` |
 | Installing a build on the notebook; slots; which build it ran when; a first boot that ends in recovery | `docs/notes/notebook-updates.md` |
@@ -226,6 +226,7 @@ Each of these cost time at least once. The note named in brackets has the story.
 - **`adb root` does nothing in the AOSP products** (LineageOS's `adbd` asks the missing `adbroot_service`): use `adb shell su 0 COMMAND`; adb needs no authorization there. The tablet's LineageOS products have no `su`; `adb root` works on a debuggable boot and can leave adb `unauthorized` until the dialog on the tablet is accepted. [tablet]
 - On a car build the system user is headless and the screen belongs to user 10: `am start --user 10`, `cmd overlay list --user 10`, `pm grant --user 10`.
 - `adb connect` exits with 0 on failure and says "already connected" for a dead connection: disconnect first. With two adb devices attached use `adb -s`.
+- **`adb shell` does not return while a background loop that it started runs**, its input and output redirected or not: `adb shell "su 0 sh -c '(while ...; done) < /dev/null > /dev/null 2>&1 &'"` came back only when the loop ended (2026-12-18; a subshell with one plain command came back at once). Start such a loop with `setsid sh -c "..."`. [car-map]
 - **`adb shell input tap` can be swallowed without an error** (a dimmed screen; the VM window's mouse pointer over the target): send `KEYCODE_WAKEUP` first and check that what the tap should start was started. `uiautomator dump` shows the app's window only, and writes nothing while the screen keeps changing: remove the old file before every dump. [vm, notebook-files]
 - A `logcat -d | grep -c PATTERN` over adb counts one too many when adbd logs the command itself. An activity name with `$` must be single-quoted inside `adb shell`.
 - **`ro.build.date` does not change in an incremental rebuild** (the car VM image rebuilt at 11:55 UTC on 2026-11-16 with the storage patch still said 11:33:59, the time of the build before it): do not use it to tell whether an image has a change; look for the change itself. Android keeps its parsed manifests of system apps across an update while that date stays: after a change of a system app's manifest alone, clear `/data/system/package_cache` before the restart. [notebook-recorder]

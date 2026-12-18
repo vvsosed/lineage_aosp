@@ -1,0 +1,93 @@
+Activity manager: a removed task does not kill a process that is being started
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+When a task is removed "with its processes" (ActivityTaskManager.removeTask, as the car's
+SystemUI does for the map card's task when the launcher's process has died), the processes
+of the task's package are killed unless one of them still shows something:
+ActivityTaskSupervisor.killTaskProcessesIfPossible asks each process for its activities
+(WindowProcessController.shouldKillProcessForRemovedTask). That happens twice for a task
+of a task view: when its activity reports its destruction, and again when the task leaves
+the window hierarchy at the end of its closing transition, where the window manager
+removes a task marked "remove with task organizer" once more, with its processes
+(TaskOrganizerController.TaskOrganizerState.removeTask, "remove-by-organizer"). The second
+time is up to a second after the removal.
+
+In that second the same app can be started again in a new task, and the question is then
+put to a process that has no activity yet because it has not attached yet: it is being
+started for that very activity. It is killed two milliseconds after its start ("Killing
+7196:com.google.android.apps.maps/... (adj -10000): remove task"). Android waits for it for
+the time a process has to attach (20 s on a car build), gives the activity up ("is removed
+with pending start") and removes the new task. When the kill comes before the process has a
+process id, the start is thrown away instead ("start not valid", exit reason INVALID START)
+and nothing waits for anything: the record of the process stays without a process, and
+startProcessAsync, as its code reads, takes every later request for it as "the process is
+already starting". Both were seen in the VM on 2026-12-18; the card of the car launcher
+stayed white, in the second case for good and in the first with what the patch 0010 of this
+folder repairs.
+
+How it comes about on a car build: the launcher's process ends; SystemUI removes the
+task of the maps app in the map card; Home starts the launcher anew, and its first frame
+is what the closing transition of that task waits for; the new launcher asks for the map
+some 900 ms after the end of the old one, and the old activity reports its destruction
+at about the same time. When the report comes first, the old process is killed for the
+removed task (2 times in 50 ends of the launcher in the VM before this change, 9 in 200
+after it), the app's next process is started for the new task, and the old task leaves
+the hierarchy while that process is on its way up: in all 9 cases the second removal came
+15 to 115 ms after the start of the new process and before the activity was handed to
+it. Before this change the card stayed white after 1 of 50 ends of the launcher.
+
+The change: killTaskProcessesIfPossible leaves the package's processes alone while an
+activity that is not finishing waits for one of them to start
+(ActivityTaskManagerService.mStartingProcessActivities), and says so in the log
+("remove task: not killing ... it is being started for ..."), with the callers.
+A process with an activity attached is covered by AOSP's own check.
+
+Tested in the VM (tests/notebook/car-map/vm-card-lost-test.sh 200): the map was back
+after each of 200 ends of the launcher, within 3 s; the log line above 9 times, each
+from the "remove-by-organizer" path; no start given up.
+
+diff --git a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
+index 3a483eeb6..96fe063d1 100644
+--- a/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
++++ b/services/core/java/com/android/server/wm/ActivityTaskSupervisor.java
+@@ -1977,6 +1977,19 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
+         killTaskProcessesIfPossible(task);
+     }
+ 
++    /** Returns an activity that is not finishing and waits for this process to start. */
++    @Nullable
++    private ActivityRecord getActivityStartingIn(WindowProcessController proc) {
++        final ArrayList<ActivityRecord> activities = mService.mStartingProcessActivities;
++        for (int i = activities.size() - 1; i >= 0; i--) {
++            final ActivityRecord r = activities.get(i);
++            if (!r.finishing && r.getUid() == proc.mUid && proc.mName.equals(r.processName)) {
++                return r;
++            }
++        }
++        return null;
++    }
++
+     /** Kills the processes in the task if it doesn't contain perceptible components. */
+     private void killTaskProcessesIfPossible(Task task) {
+         task.mKillProcessesOnDestroyed = false;
+@@ -2002,6 +2015,18 @@ public class ActivityTaskSupervisor implements RecentTasks.Callbacks {
+                     continue;
+                 }
+ 
++                // Local change (this project's patch "removed task does not kill a process
++                // that is being started"): a process that an activity waits for holds
++                // nothing of the removed task, and the check below finds no activity in it
++                // only because none is attached before the process is.
++                final ActivityRecord starting = getActivityStartingIn(proc);
++                if (starting != null) {
++                    Slog.i(TAG, "remove task: not killing " + proc + " for " + task
++                            + ", it is being started for " + starting + " "
++                            + Debug.getCallers(6));
++                    return;
++                }
++
+                 if (!proc.shouldKillProcessForRemovedTask(task)) {
+                     // Don't kill process(es) that has an activity in a different task that is also
+                     // in recents, or has an activity not stopped.
