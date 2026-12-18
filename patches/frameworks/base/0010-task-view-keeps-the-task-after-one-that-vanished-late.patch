@@ -1,0 +1,61 @@
+Shell: a task view keeps its next task after one that vanished late
+
+Applies to frameworks/base of the LineageOS lineage-24.0 tree (scripts/env.sh,
+apply_project_patches).
+
+A task view (the car launcher's map card, a bubble) learns in two ways that its task is
+gone: from the closing transition (TaskViewTaskController.prepareCloseAnimation) and from
+the task organizer (onTaskVanished). Either can come first. onTaskVanished takes a task
+that vanishes while the view holds none for a launch that failed, and marks the view
+(setTaskNotFound): the next task that appears is to be removed, as the rest of that
+launch. That is right only for a task that still waits for its open transition
+(mPendingInfo), and for that one the clean-up is done at once and the mark is taken back.
+
+A task that the view has let go of already vanishes "while the view holds none" too:
+- one that is closed in a transition (its activity finishes: the task removed by its id,
+  or Android giving up a start that got no process) is reported as vanished after the
+  transition, which has reset the view;
+- one that the mark itself removed.
+For these the mark stays, and the next task that appears is removed (the shell starts a
+CLOSE transition with removeTask within a few milliseconds of "Task appeared"). Its
+vanishing sets the mark again, so the task after it is removed as well, without end.
+
+Seen in the VM on 2026-12-18: after "am stack remove" of the map card's task, and after
+a start of the maps app that Android gave up, the car launcher started the map again
+every 2, 4, 8, 16 and then every 30 seconds, and each task was removed at once; the card
+stayed white until the launcher's process was started anew (a new task view). It is the
+mark that 353 starts in 20 seconds ran into in November, when who had set it was not found
+(patches/packages/apps/Car/Launcher/0001).
+
+The change: onTaskVanished sets the mark only for the task that waits for its open
+transition. A launch whose open transition comes without a task is still marked by the
+transition code (TaskViewTransitions, "Expected a TaskView launch in this transition but
+didn't get one"), as before; a mark left from that removes one later task, not all.
+
+Tested in the VM (tests/notebook/car-map/vm-card-lost-test.sh): the map came back after
+"am stack remove" of the card's task three times in a row, after "am force-stop" of the
+maps app and after its kill, each time after the launcher's own wait (2 s, doubled for
+each loss within two minutes); and after a start that Android gave up, made by keeping
+the app's new process frozen from its birth: the launcher's next start, 4 s later, held.
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/taskview/TaskViewTaskController.java b/libs/WindowManager/Shell/src/com/android/wm/shell/taskview/TaskViewTaskController.java
+index a76123b09..8309e6627 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/taskview/TaskViewTaskController.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/taskview/TaskViewTaskController.java
+@@ -279,7 +279,15 @@ public class TaskViewTaskController implements ShellTaskOrganizer.TaskListener {
+         ProtoLog.d(WM_SHELL_BUBBLES_NOISY, "TaskController.onTaskVanished(): taskView=%d task=%s",
+                 hashCode(), taskInfo);
+         if (mTaskToken == null) {
+-            setTaskNotFound();
++            // Local change (this project's patch "task view keeps the task after one that
++            // vanished late"): only a task that still waits for its open transition has
++            // failed to launch. Any other task that vanishes while this view holds none is
++            // one it has let go of already (closed in a transition, or removed by the
++            // clean-up below), and the mark set for it would remove the next task that
++            // appears, whose own vanishing would set the mark again, without end.
++            if (mPendingInfo != null && mPendingInfo.token.equals(taskInfo.token)) {
++                setTaskNotFound();
++            }
+             return;
+         }
+ 
