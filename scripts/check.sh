@@ -91,6 +91,7 @@ run "collect-hw.sh against stand-ins"                  tests/hardware/test-colle
 run "local.env and the folders of a PC"                tests/settings/test-settings.sh
 run "sync.sh on a new PC, against stand-ins"           tests/settings/test-first-sync.sh
 run "build-kernel.sh compiles a patched kernel source"  tests/settings/test-kernel-patches.sh
+run "disk-usage.py against a made-up working folder"   python3 -I tests/space/test-disk-usage.py
 run "text-to-speech engine: its files reach the tree"  tests/notebook/speech/test-install-speech.sh
 run "speech-files.sh takes only a complete set"         tests/notebook/speech/test-speech-files.sh
 if command -v g++ > /dev/null; then run "debug panel: its service"  tests/notebook/debugpanel/test-helper.sh

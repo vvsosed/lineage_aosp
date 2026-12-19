@@ -20,7 +20,7 @@ This file holds what applies to every task. The history (what was built, measure
 
 | Before working on | Read |
 |---|---|
-| Any build, the sync, memory, what is left in the build output | `docs/notes/build.md` |
+| Any build, the sync, memory, what is left in the build output, disk space and what was removed | `docs/notes/build.md` |
 | A patch to the source tree (the list of all forty) | `docs/notes/patches.md` |
 | The VM: QEMU's window, GPU address, screenshots, swallowed taps | `docs/notes/vm.md` |
 | The notebook's device folder, GRUB entries, reaching it over adb, the touchpad key | `docs/notes/notebook.md` |
@@ -55,7 +55,7 @@ For the user: `README.md` (short guide, state of each machine), `docs/notebook.m
 
 ## Rules
 
-**State outside this repository** (next section's table) holds hundreds of GB and hours of work. Do not delete or recreate it without asking.
+**State outside this repository** (next section's table) holds hundreds of GB and hours of work. Do not delete or recreate it without asking. For freeing space there is the skill `cleanup` (`.claude/skills/cleanup/SKILL.md`): measure with `scripts/disk-usage.py`, then remove what the user named. On this PC a session hook says at the start when the working disk has less than `AOSP_FREE_WARN_GIB` (40) GiB free (`docs/notes/build.md`).
 
 **The notebook**
 - An update of the notebook with a restart needs the user's explicit word each time ("install", "restart"). Build, test the build as an update in the test VM that runs the notebook's current image, then wait.
@@ -91,6 +91,7 @@ For the user: `README.md` (short guide, state of each machine), `docs/notebook.m
 scripts/check.sh [--tree] [--images] [--all]             # syntax and every test that needs no device (tests/README.md)
 tests/build-dex.sh                                       # once: the programs that tests run on a device
 
+scripts/disk-usage.py [--paths PRODUCT | --variants arm]  # read only: the working folder by part, product and VM disk; the files of one product
 scripts/image-build.sh                                   # build the Docker image
 scripts/container.sh                                     # interactive shell in the container
 scripts/container.sh -d aosp-sync   scripts/sync.sh          # source sync (hours)
@@ -169,7 +170,7 @@ Real verification still means running the step and reading its log: `scripts/che
 | Path | Contents |
 |---|---|
 | `$AOSP_SRC`, that is `AOSP_ROOT` of `local.env` + `/lineage-24.0` | Source tree, on an HDD |
-| `~/aosp/out` | Build output (`AOSP_OUT`), on the NVMe system disk. `container.sh` mounts it at `$AOSP_SRC/out`; the build uses the relative default `out`. On 2026-12-01 it holds `aosp_tm1709_car`, `lineage_J606L` and `lineage_J606L_car` (295 GB): any other product is a full build |
+| `~/aosp/out` | Build output (`AOSP_OUT`), on the NVMe system disk. `container.sh` mounts it at `$AOSP_SRC/out`; the build uses the relative default `out`. On 2026-12-01 it holds `aosp_tm1709_car`, `lineage_J606L` and `lineage_J606L_car` (295 GB; what it holds now: `scripts/disk-usage.py`): any other product is a full build |
 | `~/aosp/ccache`, `~/aosp/home` | ccache, container `$HOME` |
 | `~/aosp/logs` | Step logs (`NAME.log`) and one folder per piece of work with its results (`<topic>-<date>/`) |
 | `~/aosp/vm`, `~/aosp/vm-pw` | The PC VM: `vda.qcow2` (system), `vdb.qcow2` (userdata), `OVMF_VARS.fd`, sockets, logs; the test VM that follows the notebook's builds |
