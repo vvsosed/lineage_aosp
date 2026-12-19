@@ -49,6 +49,17 @@ A review of the first build (17:05 UTC) found five faults, all confirmed in the 
 - **`notebook-check.py` reports 20 wrong files on a freshly written disk** (10 files of `/vendor`, each twice: `i965_drv_video.so`, `libva.so`, `vainfo` and what they need). They are not missing: the codec service has its own copies inside its APEX. The ones in the build output's `vendor` folder are from builds of single modules on 2026-11-20; no product names them, so they are not in `vendor.img`, but the update package is made from the folder and has them.
 - The notebook went from its build of 15:28 UTC straight to the second one. Its former NVMe SSD (`docs/hardware/tm1709/hw.txt`, PCI `04:00.0`) is no longer in it.
 
+## The build of 12:21 UTC on 2026-12-18, as another PC (logs in `~/aosp/logs/tester-image-2026-12-18/`)
+
+The build with the debug panel and the map card repairs (`docs/notes/notebook-debug-panel.md`, `docs/notes/car-map.md`) had only been run as an update, in the test VM and on the notebook. Before it replaced the tester's copy it was run the way a tester uses it:
+
+- **The image**: `tests/image/test-intel-pc-image.py`: 39 chips, 0 failures.
+- **A freshly written disk on NVMe** (`card-write.sh IMAGE FILE --size 64G`, `vm-run.sh --card FILE --nvme --net e1000e`): Android was up within 90 s of QEMU's start, and 41 s after a restart. No `androidboot.internal_disks` on the kernel's command line, so the entry was "(Intel PC)"; the names of all 13 partitions point to `nvme0n1` (upstream's `grub_boot_a` and `grub_boot_b` point to `vda7` and `vda8`, which do not exist there; the same on the notebook, where updates change slots without them); the network runs through `e1000e` and the gateway answers; `virgl`; no app crashed; no error line about the disk or the network card in the kernel log.
+- **The debug panel stays off there**: `debug.carlauncher.debug_panel` is not set, and the home screen shows the media panel, the system monitor in the top bar and the maps app's first page in the map card.
+- **`notebook-check.py`**: the same 20 "wrong" files as on the fresh disk of 2026-12-17 (the ten files of `/vendor` that the build output has and the image does not, above), 3,734 files checked, the 1,241 files of the APEX modules clean. One early abort of `surfaceflinger` in the first boot, as in the VM boots of a car build (`docs/notes/automotive.md`); the second boot's crash buffer had one native crash as well, which was not read before the disk was deleted.
+- **Not repeated**: `--net igb`, a second disk of another system, a SATA disk next to it.
+- **Which image a result comes from**: both have the entry "(Intel PC)". The tester's guide names the day and the checksum: 17 December, `10d8e971415b2888f727590141efad432f3721d2b48b39179d8aa5a53f5956b8`; 18 December (the tester's copy since that evening), `0f7e3d2f1becd81cb674a3830b13567382a1a3a2370ba5c94de50274b721b16a`.
+
 ## Writing it to a NUC's NVMe disk
 
 From a live Linux system on the NUC: `sudo scripts/card-write.sh disk-vda.img /dev/nvme0n1 --internal --check`, then the same without `--check`. It erases the disk. A disk above 300 GB needs `--max-gb` too. Nothing may use the disk: no mount, no LVM, LUKS or RAID volume, and no file system or pool of several disks (the last is asked of the kernel, as root only; `--check` without `sudo` says so).
