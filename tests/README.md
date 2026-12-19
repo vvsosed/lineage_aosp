@@ -127,6 +127,12 @@ notebook's address or `localhost`.
 
 A test that needs the source tree or the build output sources `scripts/env.sh` for `AOSP_SRC`, `AOSP_OUT` and `AOSP_WORK`, and calls `require_source` for the tree.
 
+## Disk space (`tests/space/`)
+
+| File | Needs | What it does |
+|---|---|---|
+| `test-disk-usage.py` | nothing (run by `scripts/check.sh`) | `scripts/disk-usage.py` against a made-up working folder and stand-in `btrfs`, `docker` and `pgrep`: a file with six names counts once, a disk file with holes by what it occupies, what a VM disk gives back is btrfs's "exclusive", ccache by age, the output by product and architecture (a source folder named `android` is no variant). `--paths`: the exact product name, the product folder from the build's own files and not from the name, a folder shared with another product only with `--shared-folder`. `--hook`: silent above the free-space mark and without a working folder, below it the JSON for a session's start and a notification at its end. No option deletes, and the report still comes without btrfs and Docker |
+
 ## Hardware inventory (`tests/hardware/`)
 
 | File | Needs | What it does |

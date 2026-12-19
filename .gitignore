@@ -6,3 +6,7 @@ tests/**/*.dex
 
 # The folders of this PC (template: local.env.example).
 /local.env
+
+# Claude Code's settings of this PC: the session hooks that look at the working disk's free
+# space (docs/notes/build.md, "The working folder's size").
+/.claude/settings.local.json

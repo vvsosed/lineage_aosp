@@ -57,6 +57,10 @@ export AOSP_OUT="${AOSP_OUT:-$AOSP_WORK/out}"
 # device/arm64_tablet/J606L/extract-files.py reads. Under $AOSP_WORK, so the container sees it at
 # the same path; container.sh passes it on.
 export AOSP_TAB="${AOSP_TAB:-$AOSP_WORK/tab}"
+# Free space on that disk, in GiB, below which a Claude Code session is told that it is time to
+# clean up (scripts/disk-usage.py --hook, .claude/skills/cleanup/SKILL.md). A notebook build
+# rewrites 27.5 GiB of files.
+export AOSP_FREE_WARN_GIB="${AOSP_FREE_WARN_GIB:-40}"
 
 # --- Build ------------------------------------------------------------------
 export AOSP_IMAGE="${AOSP_IMAGE:-aosp-build:ubuntu24.04}"
